@@ -152,6 +152,9 @@ class Collector:
 
     def start(self):
         from pynput import keyboard, mouse
+        import sys
+        if sys.platform == 'darwin' and not keyboard.Listener.IS_TRUSTED:
+            raise RuntimeError('Mac 시스템 설정 → 개인정보 보호 및 보안에서 Keythm의 손쉬운 사용과 입력 모니터링을 허용한 뒤 앱을 다시 실행하세요.')
         a = self.aggregator
         self.stop()
         # pynput 1.8 Windows includes an `injected` argument. Never allow it

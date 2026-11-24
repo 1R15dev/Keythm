@@ -294,7 +294,10 @@ def main():
         os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = W.QApplication([sys.argv[0]])
     app.setStyleSheet(STYLE)
-    path = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Keythm' / 'profile.json'
+    if sys.platform == 'darwin':
+        path = Path.home() / 'Library' / 'Application Support' / 'Keythm' / 'profile.json'
+    else:
+        path = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Keythm' / 'profile.json'
     window = Keythm(path)
     window.show()
     if smoke:
