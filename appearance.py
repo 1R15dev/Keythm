@@ -11,12 +11,12 @@ PALETTES = {
     'light': dict(background='#ffffff', surface='#f0f2f5', text='#000000',
                   muted='#646e7b', border='#e1e5eb', control='#ffffff',
                   accent='#795087', on_accent='#ffffff', selected='#efe6f2',
-                  mode_fill='#efe6f2', on_mode='#000000',
+                  plum_tint='#efe6f2', on_mode='#000000', on_action='#000000',
                   track='#f0f2f5', disabled='#a0a8b3'),
     'dark': dict(background='#282828', surface='#2e2e2e', text='#ffffff',
                  muted='#aaaaaa', border='#404040', control='#303030',
                  accent='#c9a8d6', on_accent='#1e1e1e', selected='#3b3b3b',
-                 mode_fill='#efe6f2', on_mode='#282828',
+                 plum_tint='#efe6f2', on_mode='#282828', on_action='#1e1e1e',
                  track='#3b3b3b', disabled='#858585'),
 }
 
@@ -41,17 +41,27 @@ QPushButton {{ background: {c['control']}; border: 1px solid {c['border']}; bord
 QPushButton:hover {{ background: {c['selected']}; }}
 QPushButton:focus {{ border: 2px solid {c['accent']}; }}
 QPushButton:disabled {{ color: {c['disabled']}; background: {c['track']}; border-color: transparent; }}
-QPushButton#primaryButton {{ background: {c['accent']}; color: {c['on_accent']}; border-color: transparent; font-weight: 400; }}
-QPushButton#primaryButton:focus {{ border: 2px solid {c['on_accent']}; }}
+QPushButton#primaryButton, QPushButton#consentAccept {{
+    background: {c['plum_tint']}; color: {c['on_action']}; border-color: transparent;
+}}
+QPushButton#primaryButton:focus, QPushButton#consentAccept:focus {{ border: 2px solid {c['accent']}; }}
 QPushButton#primaryButton:disabled {{ background: {c['track']}; color: {c['disabled']}; }}
 QPushButton#compareButton {{ background: {c['background']}; border-color: transparent; }}
 QPushButton#compareButton:enabled:hover {{ background: {c['selected']}; }}
 QPushButton#compareButton:enabled:focus {{ border: 2px solid {c['accent']}; }}
 QPushButton#compareButton:disabled {{ color: {c['muted']}; }}
-QPushButton#themeButton {{ background: {c['background']}; border-color: {c['mode_fill']}; padding: 0; font-size: 12px; }}
-QPushButton#themeButton:checked {{ background: {c['mode_fill']}; color: {c['on_mode']}; border-color: transparent; }}
+QPushButton#themeButton {{ background: {c['background']}; border-color: {c['plum_tint']}; padding: 0; font-size: 12px; }}
+QPushButton#themeButton:checked {{ background: {c['plum_tint']}; color: {c['on_mode']}; border-color: transparent; }}
 QPushButton#themeButton:focus {{ border: 2px solid {c['accent']}; }}
 QPushButton#helpButton {{ padding: 4px 10px; font-size: 11px; min-height: 16px; }}
+QDialog#consentDialog {{ background: transparent; }}
+QFrame#consentCard {{ background: {c['background']}; border-radius: 12px; }}
+QLabel#consentTitle {{ font-size: 20px; font-weight: 700; }}
+QLabel#consentDetail {{ font-size: 14px; color: {c['muted']}; }}
+QPushButton#consentDecline, QPushButton#consentAccept {{ padding: 0; min-height: 38px; font-weight: 500; }}
+QPushButton#consentAccept:focus {{ border: 1px solid {c['accent']}; }}
+QPushButton#consentDecline {{ border-color: {c['plum_tint']}; }}
+QPushButton#consentDecline:focus {{ border-color: {c['accent']}; }}
 QProgressBar {{ background: {c['track']}; border: none; border-radius: 3px; color: {c['text']}; }}
 QProgressBar::chunk {{ background: {c['accent']}; border-radius: 3px; }}
 QToolTip {{ background: {c['surface']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 6px; }}

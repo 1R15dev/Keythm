@@ -77,6 +77,53 @@ def text(value, kind=None):
     return label
 
 
+class ConsentDialog(W.QDialog):
+    def __init__(self, parent, purpose):
+        super().__init__(parent, C.Qt.WindowType.Dialog | C.Qt.WindowType.FramelessWindowHint)
+        self.setObjectName('consentDialog')
+        self.setWindowTitle(f'{purpose} · 입력 수집 동의')
+        self.setWindowModality(C.Qt.WindowModality.WindowModal)
+        self.setAttribute(C.Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedWidth(420)
+
+        card = W.QFrame(self)
+        card.setObjectName('consentCard')
+        outer = W.QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(card)
+        content = W.QVBoxLayout(card)
+        content.setContentsMargins(24, 24, 24, 24)
+        content.setSpacing(0)
+
+        title = text('입력 수집에 동의할까요?', 'consentTitle')
+        title.setMinimumHeight(28)
+        content.addWidget(title)
+        content.addSpacing(10)
+        for line in ('동의하면 키보드와 마우스의 행동 통계를 수집해요.',
+                     '입력한 글자는 저장하지 않아요.'):
+            detail = text(line, 'consentDetail')
+            detail.setFixedHeight(22)
+            content.addWidget(detail)
+
+        content.addSpacing(26)
+        actions = W.QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addStretch()
+        decline = W.QPushButton('동의 안 함')
+        decline.setObjectName('consentDecline')
+        decline.setFixedSize(104, 40)
+        decline.clicked.connect(self.reject)
+        accept = W.QPushButton('동의하고 시작')
+        accept.setObjectName('consentAccept')
+        accept.setFixedSize(126, 40)
+        accept.clicked.connect(self.accept)
+        actions.addWidget(decline)
+        actions.addWidget(accept)
+        content.addLayout(actions)
+        decline.setDefault(True)
+        decline.setFocus()
+
+
 class PracticePad(W.QFrame):
     """A focus target for practice. Never retains key codes or typed text."""
     def __init__(self):
@@ -387,13 +434,10 @@ class Keythm(W.QWidget):
             W.QMessageBox.warning(self, '입력 수집 권한 필요', issue)
             return False
         description = '내 패턴 학습' if mode == 'learn' else '실시간 비교'
-        answer = W.QMessageBox.question(
-            self, description, '동의하면 키보드와 마우스의 행동 통계를 수집합니다. 입력한 문자는 저장하지 않습니다.\n\n'
-            '이 컴퓨터를 사용하는 사람이 수집에 동의합니까?',
-            W.QMessageBox.StandardButton.Yes | W.QMessageBox.StandardButton.No,
-            W.QMessageBox.StandardButton.No,
-        )
-        if answer != W.QMessageBox.StandardButton.Yes:
+        consent = ConsentDialog(self, description)
+        answer = consent.exec()
+        consent.deleteLater()
+        if answer != W.QDialog.DialogCode.Accepted:
             return False
         try:
             self.collector.start()

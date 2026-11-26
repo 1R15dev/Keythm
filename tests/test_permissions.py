@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton
+from PySide6.QtTest import QTest
 
 import features
 import keythm
@@ -65,7 +67,7 @@ class ConsentTest(unittest.TestCase):
         with patch('keythm.macos_input_permission_error', return_value=issue):
             window = keythm.Keythm(Path(self.directory.name) / 'profile.json')
             with patch.object(window.collector, 'start') as start, \
-                    patch.object(QMessageBox, 'question') as consent, \
+                    patch.object(keythm.ConsentDialog, 'exec') as consent, \
                     patch.object(QMessageBox, 'warning') as warning:
                 window.toggle_learning()
                 start.assert_not_called()
@@ -79,31 +81,50 @@ class ConsentTest(unittest.TestCase):
     def test_permission_does_not_bypass_declined_consent(self):
         with patch('keythm.macos_input_permission_error', return_value=None):
             window = keythm.Keythm(Path(self.directory.name) / 'profile.json')
-            with patch.object(window.collector, 'start') as start, \
-                    patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.No):
-                window.toggle_learning()
-                start.assert_not_called()
-                self.assertIsNone(window.mode)
-                self.assertFalse(window.timer.isActive())
+            window.show()
+            for key in (Qt.Key.Key_Return, Qt.Key.Key_Escape):
+                with self.subTest(key=key), patch.object(window.collector, 'start') as start:
+                    self.answer_dialog(window, lambda dialog: QTest.keyClick(dialog, key))
+                    start.assert_not_called()
+                    self.assertIsNone(window.mode)
+                    self.assertFalse(window.timer.isActive())
             window.close()
 
     def test_allowed_permission_and_consent_start_learning(self):
         with patch('keythm.macos_input_permission_error', return_value=None):
             window = keythm.Keythm(Path(self.directory.name) / 'profile.json')
-            with patch.object(window.collector, 'start') as start, \
-                    patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes):
-                window.toggle_learning()
+            window.show()
+            with patch.object(window.collector, 'start') as start:
+                self.answer_dialog(window, lambda dialog: QTest.mouseClick(
+                    dialog.findChild(QPushButton, 'consentAccept'), Qt.MouseButton.LeftButton))
                 start.assert_called_once_with()
                 self.assertEqual(window.mode, 'learn')
                 self.assertTrue(window.timer.isActive())
                 self.assertFalse(window.play_button.isEnabled())
             window.close()
 
+    def answer_dialog(self, window, action):
+        dismissed = []
+
+        def answer():
+            dialog = self.app.activeModalWidget()
+            if dialog is not None:
+                try:
+                    action(dialog)
+                    dismissed.append(not dialog.isVisible())
+                finally:
+                    if dialog.isVisible():
+                        dialog.reject()
+
+        QTimer.singleShot(0, answer)
+        window.toggle_learning()
+        self.assertEqual(dismissed, [True])
+
     def test_permission_loss_during_start_does_not_enter_learning_mode(self):
         with patch('keythm.macos_input_permission_error', return_value=None):
             window = keythm.Keythm(Path(self.directory.name) / 'profile.json')
             with patch.object(window.collector, 'start', side_effect=PermissionError('권한이 거부되었습니다.')), \
-                    patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes), \
+                    patch.object(keythm.ConsentDialog, 'exec', return_value=QDialog.DialogCode.Accepted), \
                     patch.object(QMessageBox, 'warning') as warning:
                 window.toggle_learning()
                 warning.assert_called_once()

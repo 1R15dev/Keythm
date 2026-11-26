@@ -22,9 +22,8 @@
   credentials, virtual environments, screenshots or session backups.
   Respect .gitignore; do not force-add excluded files. The shared
   `.vscode/launch.json` is an upstream launch template, not private settings.
-- Figma's redesigned input-collection consent window is design-only. The app
-  currently uses its existing consent dialog. Do not describe that design as
-  implemented or start collection without explicit consent.
+- The input-collection consent window follows the Figma light and dark
+  designs. Keep collection gated on explicit consent.
 - The current macOS app keeps profile.json and settings.json in `~/Keythm/`
   (unless LOCALAPPDATA is set). Preserve these files and this location during
   routine work; a future migration needs explicit handling of existing data.

@@ -76,7 +76,7 @@ class AppearanceTest(unittest.TestCase):
         window = self.window()
         self.assertTrue(hasattr(window, 'light_button'), 'Appearance changes must work during learning')
         with patch.object(window.collector, 'start'), \
-                patch.object(W.QMessageBox, 'question', return_value=W.QMessageBox.StandardButton.Yes):
+                patch.object(keythm.ConsentDialog, 'exec', return_value=W.QDialog.DialogCode.Accepted):
             window.toggle_learning()
         samples = window.samples
         samples['typing_speed'].append(2.5)
@@ -121,7 +121,7 @@ class AppearanceTest(unittest.TestCase):
         self.assertTrue(hasattr(window, 'keyboard_progress'), 'Training progress must be visible')
         self.assertFalse(window.practice_pad.isEnabled())
         with patch.object(window.collector, 'start'), \
-                patch.object(W.QMessageBox, 'question', return_value=W.QMessageBox.StandardButton.Yes):
+                patch.object(keythm.ConsentDialog, 'exec', return_value=W.QDialog.DialogCode.Accepted):
             window.toggle_learning()
         self.assertTrue(window.practice_pad.isEnabled())
         for feature in keythm.CORE:
@@ -140,7 +140,7 @@ class AppearanceTest(unittest.TestCase):
         self.assertTrue(window.comparison_score.isVisible())
         self.assertEqual(window.comparison_score.text(), '—')
         with patch.object(window.collector, 'start'), \
-                patch.object(W.QMessageBox, 'question', return_value=W.QMessageBox.StandardButton.Yes):
+                patch.object(keythm.ConsentDialog, 'exec', return_value=W.QDialog.DialogCode.Accepted):
             window.toggle_learning()
         self.assertFalse(window.play_button.isEnabled())
         window.samples = {feature: [1.0] * 4 for feature in keythm.CORE}
@@ -162,7 +162,7 @@ class AppearanceTest(unittest.TestCase):
         window.profile = keythm.train(samples)
         window.idle()
         with patch.object(window.collector, 'start'), \
-                patch.object(W.QMessageBox, 'question', return_value=W.QMessageBox.StandardButton.Yes):
+                patch.object(keythm.ConsentDialog, 'exec', return_value=W.QDialog.DialogCode.Accepted):
             window.toggle_learning()
         self.assertFalse(window.play_button.isEnabled())
         window.stop()
