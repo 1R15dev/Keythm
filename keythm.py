@@ -79,10 +79,12 @@ def text(value, kind=None):
 
 class ConsentDialog(W.QDialog):
     def __init__(self, parent, purpose):
-        super().__init__(parent, C.Qt.WindowType.Dialog | C.Qt.WindowType.FramelessWindowHint)
+        super().__init__(parent, C.Qt.WindowType.Dialog | C.Qt.WindowType.FramelessWindowHint
+                         | C.Qt.WindowType.NoDropShadowWindowHint)
         self.setObjectName('consentDialog')
         self.setWindowTitle(f'{purpose} · 입력 수집 동의')
-        self.setWindowModality(C.Qt.WindowModality.WindowModal)
+        # On macOS, window-modal dialogs become native sheets with system corners.
+        self.setWindowModality(C.Qt.WindowModality.ApplicationModal)
         self.setAttribute(C.Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setFixedWidth(420)
 
@@ -97,6 +99,7 @@ class ConsentDialog(W.QDialog):
 
         title = text('입력 수집에 동의할까요?', 'consentTitle')
         title.setMinimumHeight(28)
+        title.setFocusPolicy(C.Qt.FocusPolicy.ClickFocus)
         content.addWidget(title)
         content.addSpacing(10)
         for line in ('동의하면 키보드와 마우스의 행동 통계를 수집해요.',
@@ -109,11 +112,11 @@ class ConsentDialog(W.QDialog):
         actions = W.QHBoxLayout()
         actions.setSpacing(10)
         actions.addStretch()
-        decline = W.QPushButton('동의 안 함')
+        decline = self.decline_button = W.QPushButton('동의 안 함')
         decline.setObjectName('consentDecline')
         decline.setFixedSize(104, 40)
         decline.clicked.connect(self.reject)
-        accept = W.QPushButton('동의하고 시작')
+        accept = self.accept_button = W.QPushButton('동의하고 시작')
         accept.setObjectName('consentAccept')
         accept.setFixedSize(126, 40)
         accept.clicked.connect(self.accept)
@@ -121,7 +124,16 @@ class ConsentDialog(W.QDialog):
         actions.addWidget(accept)
         content.addLayout(actions)
         decline.setDefault(True)
-        decline.setFocus()
+        title.setFocus()
+
+    def focusNextPrevChild(self, forward):
+        first, second = self.decline_button, self.accept_button
+        if not forward:
+            first, second = second, first
+        target = second if self.focusWidget() is first else first
+        reason = C.Qt.FocusReason.TabFocusReason if forward else C.Qt.FocusReason.BacktabFocusReason
+        target.setFocus(reason)
+        return True
 
 
 class PracticePad(W.QFrame):
