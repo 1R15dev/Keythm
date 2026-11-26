@@ -1,8 +1,10 @@
 """Raw keys are transient identities in RAM only. Persisted rows contain aggregates."""
 import math
+import sys
 import threading
 import time
 from collections import defaultdict
+from pathlib import Path
 import numpy as np
 
 # name: (display name, unit, modality, minimum observations per window)
@@ -145,22 +147,71 @@ class Aggregator:
             self.down.clear()  # never retain a key identity beyond a window
             return result, support, counts
 
+def macos_input_permission_error():
+    """Check existing listen-only access without requesting or changing it."""
+    if sys.platform != 'darwin':
+        return None
+    from Quartz import CGPreflightListenEventAccess
+    if CGPreflightListenEventAccess():
+        return None
+    python_app = Path(sys.base_prefix) / 'Resources' / 'Python.app'
+    target = str(python_app.resolve()) if python_app.exists() else sys.executable
+    return (
+        '키보드·마우스를 수집하려면 입력 모니터링 권한이 필요합니다.\n\n'
+        '시스템 설정 → 개인정보 보호 및 보안 → 입력 모니터링에서 '
+        '실행한 앱(Python, Terminal 또는 VS Code)을 허용해 주세요.\n'
+        'Python이 목록에 없다면 + 버튼으로 아래 항목을 추가할 수 있습니다.\n'
+        f'{target}\n\n'
+        '허용한 뒤 해당 앱과 Keythm을 종료하고 다시 실행해 주세요.\n'
+        'Keythm은 권한을 자동으로 변경하지 않습니다.'
+    )
+
+
+def _keyboard_listener(keyboard, **callbacks):
+    if sys.platform != 'darwin':
+        return keyboard.Listener(**callbacks)
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError('macOS 입력 수집은 메인 스레드에서 시작해야 합니다.')
+
+    # pynput 1.8.1 loads the keyboard layout inside its listener thread.
+    # On macOS 26, HIToolbox can terminate the process for this with SIGTRAP.
+    # Take the layout snapshot on the GUI thread, after collection consent.
+    # keycode_context copies the native layout into Python bytes, so no
+    # borrowed native input-source pointer is handed to the worker thread.
+    from pynput._util.darwin import ListenerMixin, keycode_context
+    with keycode_context() as layout_context:
+        pass
+
+    class MainThreadLayoutListener(keyboard.Listener):
+        def _run(self):
+            self._context = layout_context
+            try:
+                # Keep pynput's event tap, callbacks and stop behaviour,
+                # bypassing only Listener._run's background layout lookup.
+                # This adapter uses internals of the pinned pynput version.
+                ListenerMixin._run(self)
+            finally:
+                self._context = None
+
+    return MainThreadLayoutListener(**callbacks)
+
+
 class Collector:
     def __init__(self, aggregator):
         self.aggregator = aggregator
         self.listeners = []
 
     def start(self):
-        from pynput import keyboard, mouse
-        import sys
-        if sys.platform == 'darwin' and not keyboard.Listener.IS_TRUSTED:
-            raise RuntimeError('Mac 시스템 설정 → 개인정보 보호 및 보안에서 Keythm의 손쉬운 사용과 입력 모니터링을 허용한 뒤 앱을 다시 실행하세요.')
-        a = self.aggregator
         self.stop()
+        issue = macos_input_permission_error()
+        if issue:
+            raise PermissionError(issue)
+        from pynput import keyboard, mouse
+        a = self.aggregator
         # pynput 1.8 Windows includes an `injected` argument. Never allow it
         # to be mistaken for our optional deterministic-test timestamp.
-        self.listeners = [keyboard.Listener(on_press=lambda key,injected=False:a.press(key),
-                                            on_release=lambda key,injected=False:a.release(key)),
+        self.listeners = [_keyboard_listener(keyboard, on_press=lambda key,injected=False:a.press(key),
+                                             on_release=lambda key,injected=False:a.release(key)),
             mouse.Listener(on_move=lambda x,y,injected=False:a.move(x,y),
                            on_click=lambda x,y,b,p,injected=False:a.click() if p else None,
                            on_scroll=lambda x,y,dx,dy,injected=False:a.scroll(dy))]

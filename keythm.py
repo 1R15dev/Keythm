@@ -6,7 +6,8 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore as C, QtWidgets as W
 
-from features import Aggregator, Collector, FEATURES
+from features import Aggregator, Collector, FEATURES, macos_input_permission_error
+from appearance import Appearance, configure_font, styles_for
 
 WINDOW_MS = 6000
 THRESHOLD = 75
@@ -65,15 +66,7 @@ def evaluate(profile, values):
     return float(100 * weighted / coverage), observed, coverage
 
 
-STYLE = '''
-QWidget { background: #101726; color: #ecf3ff; font-family: "Malgun Gothic"; font-size: 13px; }
-QLabel#heading { font-size: 30px; font-weight: bold; color: #71e4c6; }
-QLabel#hint { color: #b5c5dd; }
-QPushButton { background: #214259; border: 1px solid #356783; border-radius: 7px; padding: 10px; }
-QPushButton:disabled { color: #8292a9; background: #202e41; }
-QProgressBar { background: #243249; border: 0; border-radius: 4px; }
-QProgressBar::chunk { background: #54cdb0; border-radius: 4px; }
-'''
+STYLE = styles_for('dark')
 
 
 def text(value, kind=None):
@@ -84,24 +77,53 @@ def text(value, kind=None):
     return label
 
 
+class PracticePad(W.QFrame):
+    """A focus target for practice. Never retains key codes or typed text."""
+    def __init__(self):
+        super().__init__()
+        self.setObjectName('practicePad')
+        self.setFocusPolicy(C.Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName('키보드 입력 연습 공간')
+        layout = W.QVBoxLayout(self)
+        layout.setContentsMargins(16, 0, 16, 0)
+        layout.setSpacing(16)
+        self.title = text('입력 연습 공간', 'sectionTitle')
+        self.description = text('학습을 시작하면 여기를 클릭하고 타이핑해 보세요.', 'hint')
+        layout.addStretch()
+        for label in (self.title, self.description):
+            label.setAlignment(C.Qt.AlignmentFlag.AlignCenter)
+            label.setAttribute(C.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            layout.addWidget(label)
+        layout.addStretch()
+        self.setFixedHeight(105)
+
+    def mousePressEvent(self, event):
+        self.setFocus()
+        event.accept()
+
+    def keyPressEvent(self, event):
+        event.accept()
+
+
 class Overlay(W.QWidget):
     closed = C.Signal()
 
     def __init__(self, profile):
         super().__init__(None, C.Qt.WindowType.Tool | C.Qt.WindowType.WindowStaysOnTopHint)
         self.profile = profile
-        self.setWindowTitle('Keythm · 실시간 판정')
-        self.setWindowOpacity(.94)
-        self.setMinimumWidth(420)
+        self.setWindowTitle('Keythm · 실시간 비교')
+        self.setMinimumWidth(430)
         layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(16, 13, 16, 13)
-        self.score = text('관리자 일치도  —', 'heading')
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(12)
+        layout.addWidget(text('내 패턴과의 일치도', 'sectionTitle'))
+        self.score = text('—', 'score')
         layout.addWidget(self.score)
         self.state = text('', 'hint')
         layout.addWidget(self.state)
-        layout.addWidget(text(f'관리자 판정 기준  {THRESHOLD}% 이상 · 행동 유사도 기준', 'hint'))
+        layout.addWidget(text(f'비교 기준 {THRESHOLD}% 이상 · 신원 인증을 대신하지 않아요.', 'detail'))
         layout.addSpacing(8)
-        layout.addWidget(text('판정 가중치 상위 6개'))
+        layout.addWidget(text('비교에 반영한 특징', 'sectionTitle'))
         self.bars = {}
         for row in profile:
             feature = row['feature']
@@ -113,7 +135,7 @@ class Overlay(W.QWidget):
             line.addWidget(name); line.addWidget(bar, 1); line.addWidget(value)
             layout.addLayout(line)
             self.bars[feature] = bar, value
-        stop = W.QPushButton('시뮬레이션 종료'); stop.clicked.connect(self.close)
+        stop = W.QPushButton('비교 종료'); stop.clicked.connect(self.close)
         layout.addWidget(stop)
         self.update_score({})
 
@@ -129,12 +151,12 @@ class Overlay(W.QWidget):
             bar.setValue(round(weight * 1000))
             suffix = ' · 대기' if feature not in present else ''
             label.setText(f'{weight:.1%}{suffix}')
-        self.score.setText('관리자 일치도  —' if score is None else f'관리자 일치도  {score:.1f}%')
+        self.score.setText('—' if score is None else f'{score:.1f}%')
         if score is None:
-            self.state.setText('● 수집 중 · 키보드와 마우스 입력 대기\n막대는 학습된 기본 가중치입니다.')
+            self.state.setText('입력 대기 중 · 키보드와 마우스를 함께 사용해 주세요.\n막대는 학습한 기본 반영 비율이에요.')
         else:
-            verdict = '관리자 기준 충족' if score >= THRESHOLD else '관리자 기준 미달'
-            self.state.setText(f'● 수집 중 · {verdict}\n막대는 이번 판정에 적용된 가중치입니다.')
+            verdict = '내 패턴과 비슷해요.' if score >= THRESHOLD else '내 패턴과 차이가 있어요.'
+            self.state.setText(f'{verdict}\n막대는 이번 비교에 적용한 반영 비율이에요.')
 
     def closeEvent(self, event):
         self.closed.emit()
@@ -145,30 +167,175 @@ class Keythm(W.QWidget):
     def __init__(self, model_file):
         super().__init__()
         self.setWindowTitle('Keythm')
-        self.setMinimumWidth(475)
-        self.model_file = model_file
+        self.setMinimumSize(800, 620)
+        self.resize(940, 660)
+        self.model_file = Path(model_file)
+        self.appearance = Appearance(self.model_file.with_name('settings.json'), self)
         self.profile = self.load_profile()
         self.aggregator = Aggregator()
         self.collector = Collector(self.aggregator)
         self.mode = None
         self.overlay = None
         self.samples = {}
+        self.observed_counts = {'keyboard': 0, 'mouse': 0, 'click': 0, 'scroll': 0}
         self.timer = C.QTimer(self)
         self.timer.setInterval(WINDOW_MS)
         self.timer.timeout.connect(self.tick)
+        self.live_timer = C.QTimer(self)
+        self.live_timer.setInterval(300)
+        self.live_timer.timeout.connect(self.update_activity)
         layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.addWidget(text('Keythm', 'heading'))
-        layout.addWidget(text('키보드·마우스 행동으로 관리자 패턴을 학습합니다.', 'hint'))
-        self.status = text('')
+        layout.setContentsMargins(28, 22, 28, 20)
+        layout.setSpacing(18)
+        header = W.QHBoxLayout()
+        header.setSpacing(8)
+        header.addWidget(text('Keythm', 'brand'))
+        header.addStretch()
+        self.collection_state = text('수집 꺼짐', 'collectionState')
+        header.addWidget(self.collection_state)
+        self.theme_group = W.QButtonGroup(self)
+        self.light_button = W.QPushButton('라이트')
+        self.dark_button = W.QPushButton('다크')
+        for button, theme in ((self.light_button, 'light'), (self.dark_button, 'dark')):
+            button.setObjectName('themeButton')
+            button.setFixedSize(62, 30)
+            button.setCheckable(True)
+            button.setAccessibleName(f'{button.text()} 모드')
+            self.theme_group.addButton(button)
+            button.clicked.connect(lambda checked=False, value=theme: self.appearance.set_theme(value))
+            header.addWidget(button)
+        self.appearance.changed.connect(self.sync_appearance)
+        self.sync_appearance(self.appearance.theme)
+        layout.addLayout(header)
+        divider = W.QFrame(); divider.setObjectName('divider'); divider.setFixedHeight(1)
+        layout.addWidget(divider)
+        self.headline = text('', 'heading')
+        layout.addWidget(self.headline)
+        self.status = text('', 'hint')
         layout.addWidget(self.status)
-        self.learn_button = W.QPushButton('관리자 학습 시작')
+        self.permission_panel = W.QWidget()
+        permission_row = W.QHBoxLayout(self.permission_panel)
+        permission_row.setContentsMargins(0, 0, 0, 0)
+        self.permission_hint = text('', 'hint')
+        permission_row.addWidget(self.permission_hint, 1)
+        self.permission_button = W.QPushButton('설정 방법 보기')
+        self.permission_button.setObjectName('helpButton')
+        self.permission_button.clicked.connect(self.show_permission_help)
+        permission_row.addWidget(self.permission_button)
+        layout.addWidget(self.permission_panel)
+        body = W.QHBoxLayout()
+        body.setSpacing(28)
+        training = W.QVBoxLayout()
+        training.setSpacing(15)
+        section_row = W.QHBoxLayout()
+        section_row.addWidget(text('내 패턴 학습', 'sectionTitle'))
+        section_row.addStretch()
+        self.learning_state = text('시작 전', 'detail')
+        section_row.addWidget(self.learning_state)
+        training.addLayout(section_row)
+        self.keyboard_progress, self.keyboard_value = self.add_progress(training, '키보드', 4,
+            '타이핑 속도 · 키 누름 시간 · 입력 간격')
+        self.mouse_progress, self.mouse_value = self.add_progress(training, '마우스', 3,
+            '이동 속도 · 방향 변화 · 경로의 직선성')
+        self.practice_pad = PracticePad()
+        training.addWidget(self.practice_pad)
+        self.activity_label = text('6초마다 분석하고, 필요한 입력이 모이면 완료해요.', 'detail')
+        training.addWidget(self.activity_label)
+        self.learn_button = W.QPushButton('학습 시작')
+        self.learn_button.setObjectName('primaryButton')
+        self.learn_button.setFixedHeight(40)
         self.learn_button.clicked.connect(self.toggle_learning)
-        layout.addWidget(self.learn_button)
-        self.play_button = W.QPushButton('시뮬레이션 시작')
+        training.addWidget(self.learn_button)
+        training.addStretch()
+        body.addLayout(training, 3)
+        summary = W.QFrame(); summary.setObjectName('summaryPanel'); summary.setMinimumWidth(250)
+        summary_layout = W.QVBoxLayout(summary)
+        summary_layout.setContentsMargins(20, 20, 20, 20)
+        summary_layout.setSpacing(13)
+        summary_layout.addWidget(text('준비 상태', 'sectionTitle'))
+        self.permission_state = self.add_status_row(summary_layout, '입력 모니터링')
+        self.profile_state = self.add_status_row(summary_layout, '내 패턴')
+        divider = W.QFrame(); divider.setObjectName('divider'); divider.setFixedHeight(1)
+        summary_layout.addWidget(divider)
+        summary_layout.addWidget(text('실시간 비교', 'sectionTitle'))
+        self.comparison_score = text('—', 'score')
+        summary_layout.addWidget(self.comparison_score)
+        self.comparison_info = text('', 'hint')
+        summary_layout.addWidget(self.comparison_info)
+        summary_layout.addStretch()
+        self.play_button = W.QPushButton('실시간 비교 시작')
+        self.play_button.setObjectName('compareButton')
+        self.play_button.setFixedHeight(40)
         self.play_button.clicked.connect(self.toggle_simulation)
-        layout.addWidget(self.play_button)
+        summary_layout.addWidget(self.play_button)
+        summary_layout.addWidget(text(f'비교 기준 {THRESHOLD}% 이상\n신원 인증을 대신하지 않아요.', 'detail'))
+        body.addWidget(summary, 2)
+        layout.addLayout(body, 1)
+        self.appearance_notice = text('', 'detail')
+        self.appearance_notice.hide()
+        self.appearance.save_failed.connect(self.show_appearance_notice)
+        layout.addWidget(self.appearance_notice)
+        layout.addWidget(text('입력한 글자는 저장하지 않아요. 수집은 동의 후 시작하고 언제든 중지할 수 있어요.', 'detail'))
         self.idle()
+
+    @staticmethod
+    def add_progress(layout, name, maximum, description):
+        group = W.QVBoxLayout()
+        group.setSpacing(9)
+        row = W.QHBoxLayout()
+        row.addWidget(text(name))
+        row.addStretch()
+        value = text(f'0 / {maximum} 구간', 'detail')
+        row.addWidget(value)
+        group.addLayout(row)
+        progress = W.QProgressBar()
+        progress.setRange(0, maximum)
+        progress.setValue(0)
+        progress.setTextVisible(False)
+        progress.setFixedHeight(7)
+        progress.setAccessibleName(f'{name} 학습 진행')
+        group.addWidget(progress)
+        group.addWidget(text(description, 'detail'))
+        layout.addLayout(group)
+        return progress, value
+
+    @staticmethod
+    def add_status_row(layout, name):
+        row = W.QHBoxLayout()
+        row.addWidget(text(name, 'detail'))
+        row.addStretch()
+        value = text('', 'detail')
+        row.addWidget(value)
+        layout.addLayout(row)
+        return value
+
+    def sync_appearance(self, theme):
+        self.light_button.setChecked(theme == 'light')
+        self.dark_button.setChecked(theme == 'dark')
+        if hasattr(self, 'appearance_notice'):
+            self.appearance_notice.hide()
+
+    def show_appearance_notice(self, message):
+        self.appearance_notice.setText(message)
+        self.appearance_notice.show()
+
+    def show_permission_help(self):
+        issue = self.refresh_permissions()
+        W.QMessageBox.information(self, '입력 모니터링 설정', issue or '입력 모니터링이 허용돼 있어요.')
+
+    def set_progress(self, keys, mouse):
+        self.keyboard_progress.setValue(min(keys, 4))
+        self.mouse_progress.setValue(min(mouse, 3))
+        self.keyboard_value.setText(f'{min(keys, 4)} / 4 구간')
+        self.mouse_value.setText(f'{min(mouse, 3)} / 3 구간')
+
+    def update_activity(self):
+        if self.mode is None:
+            return
+        with self.aggregator.lock:
+            counts = {name: self.observed_counts[name] + amount
+                      for name, amount in self.aggregator.counts.items()}
+        self.activity_label.setText(f'키 입력 {counts["keyboard"]}회 · 마우스 이동 {counts["mouse"]}회 · 6초마다 분석')
 
     def load_profile(self):
         try:
@@ -183,15 +350,43 @@ class Keythm(W.QWidget):
         return None
 
     def idle(self):
-        self.learn_button.setText('관리자 다시 학습' if self.profile else '관리자 학습 시작')
+        self.learn_button.setText('다시 학습' if self.profile else '학습 시작')
         self.learn_button.setEnabled(True)
-        self.play_button.setText('시뮬레이션 시작')
+        self.play_button.setText('실시간 비교 시작')
         self.play_button.setEnabled(bool(self.profile))
-        self.status.setText('관리자 학습 완료 · 시뮬레이션을 시작할 수 있습니다.' if self.profile else
-                            '타이핑과 마우스 이동만으로 학습할 수 있습니다. 클릭과 스크롤은 선택입니다.')
+        self.headline.setText('내 입력 패턴' if self.profile else '내 패턴부터 만들어 볼까요?')
+        self.status.setText('학습이 완료됐어요. 지금의 입력과 비교할 수 있어요.' if self.profile else
+                            '평소의 타이핑과 마우스 움직임을 배워요. 클릭과 스크롤은 선택이에요.')
+        self.collection_state.setText('수집 꺼짐')
+        self.learning_state.setText('학습 완료' if self.profile else '시작 전')
+        self.profile_state.setText('저장됨' if self.profile else '학습 전')
+        self.set_progress(4 if self.profile else 0, 3 if self.profile else 0)
+        self.practice_pad.setEnabled(False)
+        self.practice_pad.title.setText('내 패턴 학습 완료' if self.profile else '입력 연습 공간')
+        self.practice_pad.description.setText('다시 학습하면 새 패턴을 만들어요.' if self.profile else
+                                              '학습을 시작하면 여기를 클릭하고 타이핑해 보세요.')
+        self.activity_label.setText('6초마다 분석하고, 필요한 입력이 모이면 완료해요.')
+        self.comparison_score.setText('—')
+        self.comparison_info.setText('비교를 시작하면 일치도가 표시돼요.' if self.profile else
+                                     '내 패턴을 학습하면 현재 입력과 비교할 수 있어요.')
+        self.refresh_permissions()
+
+    def refresh_permissions(self):
+        issue = macos_input_permission_error()
+        self.permission_hint.setText(
+            '입력 모니터링 권한이 필요해요. 설정 방법을 확인해 주세요.'
+            if issue else '')
+        self.permission_panel.setVisible(bool(issue))
+        self.permission_state.setText('확인 필요' if issue else '허용됨')
+        return issue
 
     def begin(self, mode):
-        description = '관리자 학습' if mode == 'learn' else '실시간 시뮬레이션'
+        issue = self.refresh_permissions()
+        if issue:
+            self.status.setText('입력 수집 권한 필요 · 아직 수집을 시작하지 않았습니다.')
+            W.QMessageBox.warning(self, '입력 수집 권한 필요', issue)
+            return False
+        description = '내 패턴 학습' if mode == 'learn' else '실시간 비교'
         answer = W.QMessageBox.question(
             self, description, '동의하면 키보드와 마우스의 행동 통계를 수집합니다. 입력한 문자는 저장하지 않습니다.\n\n'
             '이 컴퓨터를 사용하는 사람이 수집에 동의합니까?',
@@ -203,10 +398,14 @@ class Keythm(W.QWidget):
         try:
             self.collector.start()
         except Exception as error:
+            self.status.setText('입력 수집을 시작할 수 없습니다.')
             W.QMessageBox.warning(self, '수집을 시작할 수 없습니다', str(error))
             return False
         self.mode = mode
+        self.observed_counts = {name: 0 for name in self.observed_counts}
+        self.collection_state.setText('학습 중' if mode == 'learn' else '비교 중')
         self.timer.start()
+        self.live_timer.start()
         return True
 
     def toggle_learning(self):
@@ -214,15 +413,23 @@ class Keythm(W.QWidget):
             self.stop()
         elif self.begin('learn'):
             self.samples = {feature: [] for feature in CORE.keys() | OPTIONAL}
-            self.learn_button.setText('관리자 학습 중지')
+            self.headline.setText('패턴 학습 중')
+            self.learn_button.setText('학습 중지')
             self.play_button.setEnabled(False)
+            self.learning_state.setText('학습 진행 중')
+            self.profile_state.setText('학습 중')
+            self.practice_pad.setEnabled(True)
+            self.practice_pad.title.setText('여기를 클릭하고 타이핑해 보세요.')
+            self.practice_pad.description.setText('입력한 글자는 표시하거나 저장하지 않아요.')
+            self.comparison_info.setText('학습이 끝나면 실시간 비교를 시작할 수 있어요.')
+            self.update_activity()
             self.update_progress()
 
     def update_progress(self):
         keys = min(len(self.samples[f]) for f in CORE if FEATURES[f][2] == 'keyboard')
         mouse = min(len(self.samples[f]) for f in CORE if FEATURES[f][2] == 'mouse')
-        self.status.setText(f'● 학습 중 · 타이핑 {min(keys,4)}/4 · 마우스 이동 {min(mouse,3)}/3\n'
-                            '평소처럼 타이핑하고 마우스를 움직여 주세요. 6초마다 갱신합니다.')
+        self.set_progress(keys, mouse)
+        self.status.setText('키보드와 마우스를 함께 사용해 주세요. 충분한 입력이 모이면 자동으로 완료해요.')
 
     def toggle_simulation(self):
         if self.overlay is not None:
@@ -233,9 +440,11 @@ class Keythm(W.QWidget):
             self.overlay.show()
             screen = self.screen().availableGeometry()
             self.overlay.move(screen.right() - self.overlay.width() - 18, screen.top() + 18)
-            self.status.setText('● 실시간 시뮬레이션 중 · 화면 오른쪽 위에 판정 그래프가 표시됩니다.')
+            self.headline.setText('실시간 비교')
+            self.status.setText('키보드와 마우스를 사용하면 6초마다 결과가 갱신돼요. 작은 창에서도 볼 수 있어요.')
+            self.comparison_info.setText('입력 대기 중 · 키보드와 마우스를 함께 사용해 주세요.')
             self.learn_button.setEnabled(False)
-            self.play_button.setText('시뮬레이션 종료')
+            self.play_button.setText('비교 중지')
 
     def tick(self):
         if any(not listener.is_alive() for listener in self.collector.listeners):
@@ -245,9 +454,16 @@ class Keythm(W.QWidget):
                 self.stop()
             self.status.setText('입력 수집이 중단되었습니다. 다시 시작해 주세요.')
             return
-        values, _, _ = self.aggregator.flush()
+        values, _, counts = self.aggregator.flush()
+        for name, amount in counts.items():
+            self.observed_counts[name] += amount
+        self.update_activity()
         if self.mode == 'play':
             self.overlay.update_score(values)
+            score, _, _ = evaluate(self.profile, values)
+            self.comparison_score.setText('—' if score is None else f'{score:.1f}%')
+            self.comparison_info.setText('키보드와 마우스 입력을 기다리고 있어요.' if score is None else
+                                         '내 패턴과 비슷해요.' if score >= THRESHOLD else '내 패턴과 차이가 있어요.')
         elif self.mode == 'learn':
             for feature in self.samples:
                 if values[feature] is not None:
@@ -272,6 +488,7 @@ class Keythm(W.QWidget):
 
     def stop(self):
         self.timer.stop()
+        self.live_timer.stop()
         self.collector.stop()
         self.mode = None
         self.samples = {}
@@ -293,11 +510,9 @@ def main():
     if smoke:
         os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = W.QApplication([sys.argv[0]])
+    configure_font(app)
     app.setStyleSheet(STYLE)
-    if sys.platform == 'darwin':
-        path = Path.home() / 'Library' / 'Application Support' / 'Keythm' / 'profile.json'
-    else:
-        path = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Keythm' / 'profile.json'
+    path = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Keythm' / 'profile.json'
     window = Keythm(path)
     window.show()
     if smoke:
