@@ -3,9 +3,11 @@
 - This folder contains the real Python/PySide6 app. Preserve the user's local
   macOS compatibility fixes, light/dark controls and plum appearance.
 - GitHub history is authorized for completed app changes. The destination is
-  `https://github.com/1R15dev/Keythm.git`, branch `local/macos-plum`.
-  Use this branch unless the user chooses another. Do not push to `main`,
-  publish releases, merge, or force-push without a separate request.
+  `https://github.com/1R15dev/Keythm.git`, branch `main`.
+  The user requested integrating the preserved `local/macos-plum` changes
+  into main. Continue routine completed app changes on main unless the user
+  chooses another branch. Do not publish releases or force-push without a
+  separate request.
 - Before editing, inspect status and fetch origin. Preserve other uncommitted
   work. If the remote branch has advanced, reconcile it without overwriting
   local work; never reset hard or discard files.

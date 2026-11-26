@@ -3,10 +3,14 @@
 2026-11-26에 다운로드한 앱 폴더를 원본 Git 이력과 연결했습니다.
 
 - 저장소: [1R15dev/Keythm](https://github.com/1R15dev/Keythm) (비공개)
-- 작업 브랜치: `local/macos-plum`
+- 현재 작업 브랜치: `main`
+- 최초 보존 브랜치: `local/macos-plum`
 - 비교 기준: 원본 `main`의 `8f338b8` 커밋
 - 첫 보존 커밋: 기존 앱의 macOS 입력기 스레드 수정, 권한 확인,
   라이트·다크 전환, 플럼 강조 색상, 학습 진행률과 관련 테스트
+
+같은 날 사용자 요청으로 보존한 수정본을 `main`에 통합했습니다.
+이후 수정은 `main`에서 검사·커밋·업로드하며 저장소 첫 화면에서 확인합니다.
 
 기존 Python 코드와 테스트는 바이트 단위로 유지했습니다.
 원본에만 있던 `build_app.py`와 `.github/workflows/apps.yml`은 그대로
