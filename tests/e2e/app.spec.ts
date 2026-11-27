@@ -1,9 +1,29 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, expect, test, type CDPSession, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 let directory: string, app: ElectronApplication, page: Page;
+let hovered: {session: CDPSession; nodeId: number} | null = null;
+async function clearHover() {
+  if (!hovered) return;
+  const current = hovered; hovered = null;
+  await current.session.send('CSS.forcePseudoState', {nodeId: current.nodeId, forcedPseudoClasses: []});
+  await current.session.detach();
+}
+async function movePointerAway() { await clearHover(); await page.mouse.move(0, 0); }
+async function hoverForColors(locator: Locator) {
+  await movePointerAway(); await locator.hover();
+  const id = await locator.getAttribute('id');
+  if (!id) throw new Error('Color-check controls must have an id');
+  // Test the real CSS hover state without interference from the host mouse.
+  const session = await page.context().newCDPSession(page);
+  await session.send('DOM.enable'); await session.send('CSS.enable');
+  const {root} = await session.send('DOM.getDocument');
+  const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector: '#' + id});
+  hovered = {session, nodeId};
+  await session.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses: ['hover']});
+}
 async function launch(permission = 'allowed', startDelay = '0') {
   const environment: Record<string, string> = {...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), KEYTHM_E2E: '1', KEYTHM_DATA_DIR: directory, KEYTHM_TEST_PERMISSION: permission};
   delete environment.ELECTRON_RUN_AS_NODE;
@@ -13,7 +33,7 @@ async function launch(permission = 'allowed', startDelay = '0') {
   page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded');
 }
 test.beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'keythm-electron-')); });
-test.afterEach(async () => { await app?.close(); await rm(directory, {recursive: true, force: true}); });
+test.afterEach(async () => { await clearHover(); await app?.close(); await rm(directory, {recursive: true, force: true}); });
 test('consent, learning, explanations, time chart, data management and theme work together', async () => {
   await launch();
   await expect(page.getByRole('heading', {name: '내 패턴부터 만들어 볼까요?'})).toBeVisible();
@@ -176,32 +196,32 @@ test('mode buttons preserve the current theme and highlight the other theme in p
   await launch();
   for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', {name: theme === 'light' ? '라이트 모드' : '다크 모드', exact: true}).click();
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     const selected = page.locator('.theme-controls button[aria-pressed="true"]');
     const other = page.locator('.theme-controls button[aria-pressed="false"]');
     const before = await selected.evaluate(element => {
       const style = getComputedStyle(element);
       return {background: style.backgroundColor, color: style.color, border: style.borderTopColor};
     });
-    await selected.hover();
+    await hoverForColors(selected);
     await expect(selected).toHaveCSS('background-color', before.background);
     await expect(selected).toHaveCSS('color', before.color);
     await expect(selected).toHaveCSS('border-top-color', before.border);
     await page.mouse.down();
     await expect(selected).toHaveCSS('background-color', before.background);
-    await page.mouse.move(0, 0); await page.mouse.up();
+    await movePointerAway(); await page.mouse.up();
 
-    await other.hover();
+    await hoverForColors(other);
     await expect(other).toHaveCSS('background-color', 'rgb(239, 230, 242)');
     await expect(other).toHaveCSS('color', 'rgb(0, 0, 0)');
     await page.mouse.down();
     await expect(other).toHaveCSS('background-color', 'rgb(239, 230, 242)');
-    await page.mouse.move(0, 0); await page.mouse.up();
+    await movePointerAway(); await page.mouse.up();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await other.hover();
+    await hoverForColors(other);
     await expect(other).toHaveCSS('background-color', 'rgb(239, 230, 242)');
     await page.screenshot({path: test.info().outputPath(`${theme}-mode-hover.png`), clip: (await page.locator('header').boundingBox())!});
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     await expect(other).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(40, 40, 40)');
   }
 });
@@ -210,42 +230,43 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme} Figma button states keep consent gated and the range control inside the chart`, async () => {
     await launch();
     await page.getByRole('button', {name: theme === 'light' ? '라이트 모드' : '다크 모드', exact: true}).click();
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     const soft = theme === 'light' ? 'rgb(230, 233, 239)' : 'rgb(59, 59, 59)';
     const softHover = theme === 'light' ? 'rgb(209, 214, 222)' : 'rgb(69, 69, 69)';
     const text = theme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
     const compare = page.getByRole('button', {name: '실시간 비교 시작', exact: true});
     await expect(compare).toBeDisabled();
     await expect(compare).toHaveCSS('background-color', soft);
-    await compare.hover();
+    await hoverForColors(compare);
     await expect(compare).toHaveCSS('background-color', soft);
     await page.mouse.down(); await page.mouse.up();
     await expect(page.getByRole('dialog')).not.toBeVisible();
     expect(await readdir(directory)).not.toContain('profile.json');
 
     const manage = page.getByRole('button', {name: '학습 데이터 관리', exact: true});
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     await expect(manage).toHaveCSS('background-color', soft);
-    await manage.hover();
+    await hoverForColors(manage);
     await expect(manage).toHaveCSS('background-color', softHover);
     await expect(manage).toHaveCSS('color', text);
     await page.mouse.down();
     await expect(manage).toHaveCSS('background-color', softHover);
     await expect(manage).toHaveCSS('color', text);
-    await page.mouse.move(0, 0); await page.mouse.up();
+    await movePointerAway(); await page.mouse.up();
     await manage.click();
     await expect(page.getByRole('dialog')).toContainText('저장된 패턴이 없어요.');
     await page.getByRole('button', {name: '닫기', exact: true}).click();
 
     const learn = page.getByRole('button', {name: '학습 시작', exact: true});
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     await expect(learn).toHaveCSS('background-color', 'rgb(239, 230, 242)');
-    await learn.hover();
+    await hoverForColors(learn);
     await expect(learn).toHaveCSS('background-color', 'rgb(121, 80, 135)');
     await expect(learn).toHaveCSS('color', 'rgb(255, 255, 255)');
     await page.mouse.down();
     await expect(learn).toHaveCSS('background-color', 'rgb(121, 80, 135)');
     await page.mouse.up();
+    await clearHover();
     await expect(page.getByRole('dialog')).toContainText('입력 수집에 동의할까요?');
     await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
     await page.getByRole('button', {name: '동의 안 함', exact: true}).click();
@@ -254,6 +275,12 @@ for (const theme of ['light', 'dark'] as const) {
       await app.evaluate(({BrowserWindow}, width) => BrowserWindow.getAllWindows()[0].setSize(width, 1000), width);
       const range = page.getByRole('combobox', {name: '그래프 표시 범위'});
       await expect(range).toBeVisible();
+      await movePointerAway();
+      const border = theme === 'light' ? 'rgb(225, 229, 235)' : 'rgb(64, 64, 64)';
+      await expect(range).toHaveCSS('border-top-color', border);
+      await hoverForColors(range);
+      await expect(range).toHaveCSS('border-top-color', border);
+      await movePointerAway();
       const bounds = await range.evaluate(element => {
         const select = element.getBoundingClientRect();
         const chart = element.closest('.chart-section')!.getBoundingClientRect();
@@ -263,9 +290,14 @@ for (const theme of ['light', 'dark'] as const) {
       expect(bounds.right).toBeLessThanOrEqual(Math.min(bounds.chartRight, bounds.viewport));
       await range.selectOption('30');
       await expect(range).toHaveValue('30');
+      await manage.focus();
+      await page.keyboard.press('Tab');
+      await expect(range).toBeFocused();
+      await expect(range).toHaveCSS('outline-style', 'solid');
+      await expect(range).toHaveCSS('outline-width', '2px');
     }
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1080, 1000));
-    await page.mouse.move(0, 0);
+    await movePointerAway();
     await page.screenshot({path: test.info().outputPath(`${theme}-figma-idle.png`), fullPage: true});
   });
 }

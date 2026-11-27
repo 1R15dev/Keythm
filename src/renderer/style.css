@@ -86,7 +86,6 @@ progress::-webkit-progress-value { background: var(--learning-fill); border-radi
 .chart-section > .section-heading > div { min-width: 0; }
 .range { flex: 0 0 120px; }
 .range select { width: 100%; min-width: 120px; min-height: 40px; padding: 5px 12px; background: var(--control); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; cursor: pointer; }
-.range select:hover { border-color: var(--accent); }
 .chart-wrap { position: relative; margin-top: 16px; }
 .chart-wrap svg { width: 100%; display: block; overflow: visible; }
 .chart-grid line { stroke: var(--border); stroke-width: 1; }
