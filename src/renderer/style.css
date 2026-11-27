@@ -1,16 +1,36 @@
-:root { color-scheme: dark; --bg: #282828; --surface: #2e2e2e; --text: #fff; --muted: #aaa; --border: #404040; --accent: #c9a8d6; --tint: #efe6f2; --on-tint: #282828; --track: #3b3b3b; --disabled: #858585; --control: #303030; font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
-:root[data-theme='light'] { color-scheme: light; --bg: #fff; --surface: #f0f2f5; --text: #000; --muted: #646e7b; --border: #e1e5eb; --accent: #795087; --on-tint: #000; --track: #e1e5eb; --disabled: #7d8693; --control: #fff; }
+:root {
+  color-scheme: dark;
+  --bg: #282828; --surface: #343434; --text: #fff; --muted: #aaa;
+  --border: #404040; --accent: #c9a8d6; --tint: #efe6f2; --on-tint: #000;
+  --track: #3b3b3b; --disabled: #858585; --control: #303030;
+  --primary-hover: #795087; --on-primary-hover: #fff;
+  --soft: #3b3b3b; --soft-hover: #454545; --soft-active: #454545;
+  font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #fff; --surface: #f0f2f5; --text: #000; --muted: #646e7b;
+  --border: #e1e5eb; --accent: #795087; --tint: #efe6f2; --on-tint: #000;
+  --track: #e1e5eb; --disabled: #7d8693; --control: #fff;
+  --soft: #e6e9ef; --soft-hover: #d1d6de; --soft-active: #d1d6de;
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
 button, select { font: inherit; color: inherit; }
-button { cursor: pointer; min-height: 40px; padding: 8px 15px; border: 1px solid var(--border); border-radius: 7px; background: var(--control); line-height: 1.4; }
-button:hover:not(:disabled) { border-color: var(--accent); }
+button { cursor: pointer; min-height: 40px; padding: 8px 15px; border: 1px solid var(--tint); border-radius: 7px; background: var(--control); font-size: 13px; line-height: 1.4; }
+button:is(:hover, :active):not(:disabled) { background: var(--tint); border-color: transparent; color: var(--on-tint); }
 button:disabled { cursor: default; background: var(--track); color: var(--disabled); border-color: transparent; }
-button.primary { background: var(--tint); border-color: var(--tint); color: var(--on-tint); }
+button.primary { background: var(--tint); border-color: transparent; color: var(--on-tint); }
+button.primary:is(:hover, :active):not(:disabled) { background: var(--primary-hover); color: var(--on-primary-hover); }
 button.primary:disabled { background: var(--track); color: var(--disabled); border-color: transparent; }
+button.soft-button { background: var(--soft); color: var(--text); border-color: transparent; }
+button.soft-button:hover:not(:disabled) { background: var(--soft-hover); color: var(--text); }
+button.soft-button:active:not(:disabled) { background: var(--soft-active); color: var(--text); }
+button.small-button { min-height: 30px; padding: 4px 12px; font-size: 12px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:focus:not(:focus-visible), #modal-title:focus { outline: none; }
-button.text-button { min-height: 28px; padding: 1px 0; background: transparent; border: 0; border-radius: 2px; font-size: 12px; text-align: left; }
+button.text-button { min-height: 28px; padding: 1px 0; background: transparent; border: 0; border-radius: 2px; font-size: 12px; text-align: left; color: inherit; }
+button.text-button:is(:hover, :active):not(:disabled) { background: transparent; color: inherit; }
 .text-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
 button.text-button:disabled { color: var(--disabled); }
 a { color: inherit; }
@@ -27,6 +47,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .theme-controls { display: flex; gap: 7px; }
 .theme-controls button { min-height: 30px; padding: 4px 12px; font-size: 12px; background: var(--bg); border-color: var(--tint); }
 .theme-controls button[aria-pressed='true'] { background: var(--tint); color: var(--on-tint); }
+.theme-controls button:is(:hover, :active):not(:disabled) { background: var(--primary-hover); border-color: transparent; color: var(--on-primary-hover); }
 .intro { padding: 27px 0 25px; }
 .intro p { margin-top: 8px; font-size: 13px; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr); gap: 34px; }
@@ -46,21 +67,25 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 .practice.enabled:focus { border-color: var(--accent); outline: 0; }
 .activity { margin: 8px 0 15px; }
 #learn { width: 100%; }
-.summary-panel { background: var(--surface); padding: 20px 22px; border-radius: 12px; display: flex; flex-direction: column; }
+.summary-panel { background: var(--surface); padding: 20px 22px; border-radius: 12px; display: flex; flex-direction: column; min-height: 440px; }
 .summary-panel .status-row { margin-top: 10px; font-size: 13px; }
 .summary-panel [data-testid='trained-at'] { margin-top: 5px; font-size: 11px; }
-.manage { margin-top: 5px; align-self: start; color: var(--muted); }
+.manage { margin-top: 5px; align-self: start; min-width: 130px; }
 .summary-divider { border-top: 1px solid var(--border); margin: 15px 0; }
 .score { font-size: 48px; line-height: 1.2; letter-spacing: -1.5px; font-weight: 500; font-variant-numeric: tabular-nums; margin: 3px 0 8px; }
 .result-description { font-size: 13px; min-height: 42px; }
 .compare-actions { display: flex; gap: 10px; justify-content: space-between; align-items: center; margin-top: 16px; }
-.compare-actions #compare { padding-left: 0; background: transparent; border: 0; font-size: 13px; }
-.compare-actions #compare:disabled { color: var(--muted); }
+#compare { min-width: 150px; font-size: 13px; }
+#overlay { min-width: 62px; }
 .disclaimer { margin-top: 9px; font-size: 11px; }
 .notice { font-size: 13px; padding-top: 18px; }
 .chart-section { border-top: 1px solid var(--border); margin-top: 28px; padding-top: 22px; }
 .chart-section .section-heading p { margin-top: 3px; }
-.range select { padding: 5px 9px; background: var(--control); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; min-height: 32px; }
+.chart-section > .section-heading { align-items: center; }
+.chart-section > .section-heading > div { min-width: 0; }
+.range { flex: 0 0 120px; }
+.range select { width: 100%; min-width: 120px; min-height: 40px; padding: 5px 12px; background: var(--control); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; cursor: pointer; }
+.range select:hover { border-color: var(--accent); }
 .chart-wrap { position: relative; margin-top: 16px; }
 .chart-wrap svg { width: 100%; display: block; overflow: visible; }
 .chart-grid line { stroke: var(--border); stroke-width: 1; }
@@ -100,7 +125,7 @@ dialog .small { margin-top: 10px; font-size: 12px; }
 .compact .theme-controls button { padding: 4px 8px; }
 .compact-title { font-size: 16px; margin: 24px 0 16px; }
 .compact .score { font-size: 54px; margin-top: 8px; }
-.compact #compare { margin-top: 16px; width: 100%; }
+.compact #compare { margin-top: 16px; width: 100%; min-width: 0; }
 .compact .explanations { margin-top: 20px; }
 .compact .explanations h2 { font-size: 14px; }
 .compact .feature-list li { flex-wrap: wrap; gap: 4px; }

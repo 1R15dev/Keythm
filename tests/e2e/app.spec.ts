@@ -140,3 +140,67 @@ test('permission failure in the compact view shows how to recover there', async 
   await compact.getByRole('button', {name: '동의하고 시작', exact: true}).click();
   await expect(compact.getByTestId('notice')).toContainText('권한');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} Figma button states keep consent gated and the range control inside the chart`, async () => {
+    await launch();
+    await page.getByRole('button', {name: theme === 'light' ? '라이트 모드' : '다크 모드', exact: true}).click();
+    await page.mouse.move(0, 0);
+    const soft = theme === 'light' ? 'rgb(230, 233, 239)' : 'rgb(59, 59, 59)';
+    const softHover = theme === 'light' ? 'rgb(209, 214, 222)' : 'rgb(69, 69, 69)';
+    const text = theme === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
+    const compare = page.getByRole('button', {name: '실시간 비교 시작', exact: true});
+    await expect(compare).toBeDisabled();
+    await expect(compare).toHaveCSS('background-color', soft);
+    await compare.hover();
+    await expect(compare).toHaveCSS('background-color', soft);
+    await page.mouse.down(); await page.mouse.up();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    expect(await readdir(directory)).not.toContain('profile.json');
+
+    const manage = page.getByRole('button', {name: '학습 데이터 관리', exact: true});
+    await page.mouse.move(0, 0);
+    await expect(manage).toHaveCSS('background-color', soft);
+    await manage.hover();
+    await expect(manage).toHaveCSS('background-color', softHover);
+    await expect(manage).toHaveCSS('color', text);
+    await page.mouse.down();
+    await expect(manage).toHaveCSS('background-color', softHover);
+    await expect(manage).toHaveCSS('color', text);
+    await page.mouse.move(0, 0); await page.mouse.up();
+    await manage.click();
+    await expect(page.getByRole('dialog')).toContainText('저장된 패턴이 없어요.');
+    await page.getByRole('button', {name: '닫기', exact: true}).click();
+
+    const learn = page.getByRole('button', {name: '학습 시작', exact: true});
+    await page.mouse.move(0, 0);
+    await expect(learn).toHaveCSS('background-color', 'rgb(239, 230, 242)');
+    await learn.hover();
+    await expect(learn).toHaveCSS('background-color', 'rgb(121, 80, 135)');
+    await expect(learn).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await page.mouse.down();
+    await expect(learn).toHaveCSS('background-color', 'rgb(121, 80, 135)');
+    await page.mouse.up();
+    await expect(page.getByRole('dialog')).toContainText('입력 수집에 동의할까요?');
+    await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+    await page.getByRole('button', {name: '동의 안 함', exact: true}).click();
+
+    for (const width of [1080, 760]) {
+      await app.evaluate(({BrowserWindow}, width) => BrowserWindow.getAllWindows()[0].setSize(width, 1000), width);
+      const range = page.getByRole('combobox', {name: '그래프 표시 범위'});
+      await expect(range).toBeVisible();
+      const bounds = await range.evaluate(element => {
+        const select = element.getBoundingClientRect();
+        const chart = element.closest('.chart-section')!.getBoundingClientRect();
+        return {width: select.width, right: select.right, chartRight: chart.right, viewport: innerWidth};
+      });
+      expect(bounds.width).toBeGreaterThanOrEqual(120);
+      expect(bounds.right).toBeLessThanOrEqual(Math.min(bounds.chartRight, bounds.viewport));
+      await range.selectOption('30');
+      await expect(range).toHaveValue('30');
+    }
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1080, 1000));
+    await page.mouse.move(0, 0);
+    await page.screenshot({path: test.info().outputPath(`${theme}-figma-idle.png`), fullPage: true});
+  });
+}

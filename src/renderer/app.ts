@@ -65,7 +65,7 @@ function render(next: AppState) {
   const collection = training ? '학습 중' : comparing ? '비교 중' : state.mode === 'starting' ? '수집 준비 중' : '수집 꺼짐';
   const title = training ? '내 패턴을 알아가는 중이에요.' : comparing ? '지금의 입력은 얼마나 비슷할까요?' : state.profile ? '내 입력 패턴' : '내 패턴부터 만들어 볼까요?';
   const score = state.result?.score ?? null;
-  const compareButton = `<button id="compare" data-action="compare" ${!state.profile || (active && !comparing) ? 'disabled' : ''}>${comparing ? '비교 중지' : '실시간 비교 시작'}</button>`;
+  const compareButton = `<button id="compare" class="soft-button" data-action="compare" ${!state.profile || (active && !comparing) ? 'disabled' : ''}>${comparing ? '비교 중지' : '실시간 비교 시작'}</button>`;
   const scoreBlock = `<div class="score-group"><span class="muted small">${!comparing && state.result ? '마지막 비교 결과' : '내 패턴과의 일치도'}</span><div class="score" data-testid="score">${percentage(score)}</div>
     <p class="result-description">${state.result ? escape(state.result.summary) : comparing ? '키보드와 마우스 입력을 기다리고 있어요.' : '비교를 시작하면 일치도가 표시돼요.'}</p></div>`;
   const markup = `<div class="shell"><header><a class="brand" href="#" aria-label="Keythm 홈">Keythm</a>
@@ -82,8 +82,8 @@ function render(next: AppState) {
       </section><aside class="summary-panel"><h2>준비 상태</h2><div class="status-row"><span class="muted">입력 수집 권한</span><button id="permissions" class="text-button" data-action="permission">${state.permission.allowed ? '확인됨' : '확인 필요'}</button></div>
         <div class="status-row"><span class="muted">내 패턴</span><span>${state.profile ? '저장됨' : '학습 전'}</span></div>
         ${state.profile ? `<p class="small muted" data-testid="trained-at">학습일 ${escape(date(state.profile.trainedAt))}</p>` : ''}
-        <button id="manage" class="text-button manage" data-action="manage">학습 데이터 관리</button>
-        <div class="summary-divider"></div>${scoreBlock}<div class="compare-actions">${compareButton}<button id="overlay" class="text-button" data-action="overlay" ${!state.profile ? 'disabled' : ''}>작은 창</button></div>
+        <button id="manage" class="soft-button small-button manage" data-action="manage">학습 데이터 관리</button>
+        <div class="summary-divider"></div>${scoreBlock}<div class="compare-actions">${compareButton}<button id="overlay" class="soft-button small-button" data-action="overlay" ${!state.profile ? 'disabled' : ''}>작은 창</button></div>
         <p class="small muted disclaimer">비교 기준 ${THRESHOLD}% 이상<br>신원 인증을 대신하지 않아요.</p>
       </aside></div>
       ${state.profileError ? `<p class="notice" role="status">${escape(state.profileError)}</p>` : ''}
