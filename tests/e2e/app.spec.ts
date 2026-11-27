@@ -8,7 +8,8 @@ async function launch(permission = 'allowed', startDelay = '0') {
   const environment: Record<string, string> = {...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), KEYTHM_E2E: '1', KEYTHM_DATA_DIR: directory, KEYTHM_TEST_PERMISSION: permission};
   delete environment.ELECTRON_RUN_AS_NODE;
   environment.KEYTHM_TEST_START_DELAY = startDelay;
-  app = await electron.launch({args: [resolve('.')], env: environment});
+  // Keep rendered-color checks independent of the host display's color profile.
+  app = await electron.launch({args: [resolve('.'), '--force-color-profile=srgb'], env: environment});
   page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded');
 }
 test.beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'keythm-electron-')); });
@@ -139,6 +140,36 @@ test('permission failure in the compact view shows how to recover there', async 
   await compact.getByRole('button', {name: '실시간 비교 시작', exact: true}).click();
   await compact.getByRole('button', {name: '동의하고 시작', exact: true}).click();
   await expect(compact.getByTestId('notice')).toContainText('권한');
+});
+
+test('learning bars match Figma when empty, partially filled and complete in both themes', async () => {
+  await launch();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.getByRole('button', {name: theme === 'light' ? '라이트 모드' : '다크 모드', exact: true}).click();
+    const track = theme === 'light' ? [240, 242, 245] : [52, 52, 52];
+    for (const label of ['키보드 학습 진행률', '마우스 학습 진행률']) {
+      const progress = page.getByRole('progressbar', {name: label});
+      for (const fraction of [0, 0.5, 1]) {
+        await progress.evaluate((element, fraction) => {
+          const bar = element as HTMLProgressElement;
+          bar.value = bar.max * fraction;
+        }, fraction);
+        const screenshot = await progress.screenshot({scale: 'css'});
+        const pixel = await page.evaluate(async dataUrl => {
+          const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), character => character.charCodeAt(0));
+          // Compare the encoded pixels without applying the screenshot color profile again.
+          const image = await createImageBitmap(new Blob([bytes], {type: 'image/png'}), {colorSpaceConversion: 'none'});
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width; canvas.height = image.height;
+          const context = canvas.getContext('2d')!; context.drawImage(image, 0, 0);
+          return Array.from(context.getImageData(Math.floor(image.width / 4), Math.floor(image.height / 2), 1, 1).data).slice(0, 3);
+        }, `data:image/png;base64,${screenshot.toString('base64')}`);
+        expect(pixel, `${theme} ${label} at ${fraction}`).toEqual(fraction === 0 ? track : [121, 80, 135]);
+      }
+    }
+  }
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  expect(await readdir(directory)).not.toContain('profile.json');
 });
 
 test('mode buttons preserve the current theme and highlight the other theme in pale plum', async () => {

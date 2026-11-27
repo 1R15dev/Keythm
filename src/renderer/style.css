@@ -4,6 +4,7 @@
   --border: #404040; --accent: #c9a8d6; --tint: #efe6f2; --on-tint: #000;
   --track: #3b3b3b; --disabled: #858585; --control: #303030;
   --primary-hover: #795087; --on-primary-hover: #fff;
+  --learning-fill: #795087;
   --soft: #3b3b3b; --soft-hover: #454545; --soft-active: #454545;
   font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 }
@@ -56,9 +57,9 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .progress-group { margin-top: 19px; }
 .row, .status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .progress-group .row { font-size: 13px; margin-bottom: 7px; }
-progress { width: 100%; height: 6px; border: 0; border-radius: 3px; display: block; appearance: none; overflow: hidden; background: var(--track); }
-progress::-webkit-progress-bar { background: var(--track); }
-progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
+progress { width: 100%; height: 6px; border: 0; border-radius: 3px; display: block; appearance: none; overflow: hidden; background: var(--surface); }
+progress::-webkit-progress-bar { background: var(--surface); }
+progress::-webkit-progress-value { background: var(--learning-fill); border-radius: 3px; }
 .progress-group p { margin-top: 6px; }
 .practice { height: 96px; background: var(--surface); border: 2px solid transparent; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 19px; padding: 14px; text-align: center; user-select: none; }
 .practice strong { font-weight: 500; font-size: 14px; }
