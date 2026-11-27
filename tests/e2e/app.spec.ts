@@ -141,6 +141,38 @@ test('permission failure in the compact view shows how to recover there', async 
   await expect(compact.getByTestId('notice')).toContainText('권한');
 });
 
+test('mode buttons keep Light unchanged on hover and highlight Dark in pale plum', async () => {
+  await launch();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.getByRole('button', {name: theme === 'light' ? '라이트 모드' : '다크 모드', exact: true}).click();
+    await page.mouse.move(0, 0);
+    const light = page.getByRole('button', {name: '라이트 모드', exact: true});
+    const before = await light.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {background: style.backgroundColor, color: style.color, border: style.borderTopColor};
+    });
+    await light.hover();
+    await expect(light).toHaveCSS('background-color', before.background);
+    await expect(light).toHaveCSS('color', before.color);
+    await expect(light).toHaveCSS('border-top-color', before.border);
+    await page.mouse.down();
+    await expect(light).toHaveCSS('background-color', before.background);
+    await page.mouse.move(0, 0); await page.mouse.up();
+
+    const dark = page.getByRole('button', {name: '다크 모드', exact: true});
+    await dark.hover();
+    await expect(dark).toHaveCSS('background-color', 'rgb(239, 230, 242)');
+    await expect(dark).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await page.mouse.down();
+    await expect(dark).toHaveCSS('background-color', 'rgb(239, 230, 242)');
+    await page.mouse.move(0, 0); await page.mouse.up();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await dark.hover();
+    await page.screenshot({path: test.info().outputPath(`${theme}-mode-hover.png`)});
+    await page.mouse.move(0, 0);
+  }
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme} Figma button states keep consent gated and the range control inside the chart`, async () => {
     await launch();
