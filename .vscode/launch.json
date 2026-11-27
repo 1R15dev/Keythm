@@ -1,1 +1,16 @@
-{"version":"0.2.0","configurations":[{"name":"Keythm","type":"debugpy","request":"launch","program":"${workspaceFolder}/keythm.py","console":"integratedTerminal"}]}
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Keythm · Electron",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": true,
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ]
+}

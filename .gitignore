@@ -15,6 +15,7 @@ dist/
 profile*.json
 profile*.tmp
 settings.json
+settings*.tmp
 .settings-*.tmp
 data/
 training_data/
@@ -44,3 +45,10 @@ Keythm/
 backups/
 outputs/
 docs/superpowers/
+node_modules/
+out/
+release/
+test-results/
+playwright-report/
+coverage/
+.superpowers/

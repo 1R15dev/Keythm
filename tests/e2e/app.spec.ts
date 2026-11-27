@@ -1,0 +1,142 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+let directory: string, app: ElectronApplication, page: Page;
+async function launch(permission = 'allowed', startDelay = '0') {
+  const environment: Record<string, string> = {...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), KEYTHM_E2E: '1', KEYTHM_DATA_DIR: directory, KEYTHM_TEST_PERMISSION: permission};
+  delete environment.ELECTRON_RUN_AS_NODE;
+  environment.KEYTHM_TEST_START_DELAY = startDelay;
+  app = await electron.launch({args: [resolve('.')], env: environment});
+  page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded');
+}
+test.beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'keythm-electron-')); });
+test.afterEach(async () => { await app?.close(); await rm(directory, {recursive: true, force: true}); });
+test('consent, learning, explanations, time chart, data management and theme work together', async () => {
+  await launch();
+  await expect(page.getByRole('heading', {name: '내 패턴부터 만들어 볼까요?'})).toBeVisible();
+  await page.screenshot({path: test.info().outputPath('dark-idle.png'), fullPage: true});
+  await expect(page.getByRole('button', {name: '실시간 비교 시작', exact: true})).toBeDisabled();
+  await page.getByRole('button', {name: '학습 시작', exact: true}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.screenshot({path: test.info().outputPath('dark-consent.png')});
+  await page.getByRole('button', {name: '동의 안 함', exact: true}).click();
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  expect(await readdir(directory)).not.toContain('profile.json');
+  await page.getByRole('button', {name: '학습 시작', exact: true}).click();
+  await page.getByRole('button', {name: '동의하고 시작', exact: true}).click();
+  await expect(page.getByText('내 패턴을 저장했어요. 실시간 비교를 시작해 보세요.', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('trained-at')).not.toContainText('기록 없음');
+  const saved = JSON.parse(await readFile(join(directory, 'profile.json'), 'utf8'));
+  expect(saved.version).toBe(2); expect(saved.features).toHaveLength(6);
+  expect(JSON.stringify(saved)).not.toMatch(/keycode|keyTimes|lastPos|down|typed/);
+  await page.getByRole('button', {name: '실시간 비교 시작', exact: true}).click();
+  await page.getByRole('button', {name: '동의하고 시작', exact: true}).click();
+  await expect(page.getByTestId('score')).not.toHaveText('—');
+  await expect(page.getByRole('heading', {name: '이번 결과를 읽는 법'})).toBeVisible();
+  await expect(page.getByTestId('feature-row')).toHaveCount(6);
+  await expect(page.getByRole('img', {name: /일치도 변화 그래프/})).toBeVisible();
+  await expect(page.getByTestId('chart-summary')).toContainText('평균');
+  await page.locator('.text-history summary').click();
+  const before = await page.evaluate(async () => (await window.keythm.getState()).history.length);
+  await expect.poll(() => page.evaluate(async () => (await window.keythm.getState()).history.length)).toBeGreaterThan(before);
+  await expect(page.locator('.text-history')).toHaveJSProperty('open', true);
+  await page.locator('.text-history summary').click();
+  await page.screenshot({path: test.info().outputPath('dark-comparison.png'), fullPage: true});
+  await page.getByRole('combobox', {name: '그래프 표시 범위'}).selectOption('5');
+  await page.getByRole('button', {name: '작은 창', exact: true}).click();
+  await expect.poll(() => app.windows().length).toBe(2);
+  const overlay = app.windows().find(w => w !== page)!;
+  await expect(overlay.getByTestId('score')).not.toHaveText('—');
+  await page.getByRole('button', {name: '라이트 모드', exact: true}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(overlay.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({path: test.info().outputPath('light-comparison.png'), fullPage: true});
+  await overlay.getByRole('button', {name: '비교 중지', exact: true}).click();
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  await page.getByRole('button', {name: '학습 데이터 관리', exact: true}).click();
+  await page.getByRole('button', {name: '학습 데이터 삭제', exact: true}).click();
+  await page.getByRole('button', {name: '취소', exact: true}).click();
+  await expect(page.getByTestId('trained-at')).toBeVisible();
+  await page.getByRole('button', {name: '학습 데이터 관리', exact: true}).click();
+  await page.getByRole('button', {name: '학습 데이터 삭제', exact: true}).click();
+  await page.getByRole('button', {name: '삭제하기', exact: true}).click();
+  await expect(page.getByRole('button', {name: '실시간 비교 시작', exact: true})).toBeDisabled();
+  expect(await readdir(directory)).not.toContain('profile.json');
+  expect(await readdir(directory)).toContain('settings.json');
+  await overlay.close(); await app.close(); await launch();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByTestId('score')).toHaveText('—');
+});
+test('denied OS access cannot start collection and the UI explains how to recover', async () => {
+  await launch('denied');
+  await page.getByRole('button', {name: '학습 시작', exact: true}).click();
+  await page.getByRole('button', {name: '동의하고 시작', exact: true}).click();
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  await expect(page.getByTestId('notice')).toContainText('권한');
+  expect(await readdir(directory)).not.toContain('profile.json');
+});
+test('reads legacy profiles and prevents access to Node.js from the screen', async () => {
+  const legacy = ['typing_speed','hold_mean','interval_mean','mouse_speed','direction_change','straightness']
+    .map(feature => ({feature, center: 1, scale: .12, weight: 1 / 6}));
+  await writeFile(join(directory, 'profile.json'), JSON.stringify(legacy));
+  await launch();
+  await expect(page.getByTestId('trained-at')).toContainText('기록 없음');
+  await expect(page.getByRole('button', {name: '실시간 비교 시작', exact: true})).toBeEnabled();
+  expect(await page.evaluate(() => typeof (window as unknown as {require: unknown}).require)).toBe('undefined');
+  expect(await page.evaluate(() => Object.keys(window.keythm))).not.toContain('send');
+  expect(await readFile(join(directory, 'profile.json'), 'utf8')).toBe(JSON.stringify(legacy));
+});
+test('closing a compact window cancels a comparison which is still starting', async () => {
+  const legacy = ['typing_speed','hold_mean','interval_mean','mouse_speed','direction_change','straightness']
+    .map(feature => ({feature, center: 1, scale: .12, weight: 1 / 6}));
+  await writeFile(join(directory, 'profile.json'), JSON.stringify(legacy));
+  await launch('allowed', '1000');
+  await page.getByRole('button', {name: '작은 창', exact: true}).click();
+  await expect.poll(() => app.windows().length).toBe(2);
+  const compact = app.windows().find(w => w !== page)!;
+  const started = page.evaluate(async () => window.keythm.start('compare', true));
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 준비 중');
+  await compact.close(); await started;
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+});
+test('losing the main renderer stops comparison and provides a reload action', async () => {
+  const legacy = ['typing_speed','hold_mean','interval_mean','mouse_speed','direction_change','straightness']
+    .map(feature => ({feature, center: 1, scale: .12, weight: 1 / 6}));
+  await writeFile(join(directory, 'profile.json'), JSON.stringify(legacy));
+  await launch();
+  await page.evaluate(() => window.keythm.start('compare', true));
+  await page.getByRole('button', {name: '작은 창', exact: true}).click();
+  await expect.poll(() => app.windows().length).toBe(2);
+  const compact = app.windows().find(w => w !== page)!;
+  await app.evaluate(({BrowserWindow}) => {
+    const main = BrowserWindow.getAllWindows().find(window => !window.isAlwaysOnTop())!;
+    main.webContents.forcefullyCrashRenderer();
+  });
+  await expect(compact.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  await expect(compact.getByTestId('notice')).toContainText('화면');
+  await app.evaluate(({Menu}) => {
+    const item = Menu.getApplicationMenu()!.getMenuItemById('reload-main')!;
+    // Invoke the actual native menu command; CDP cannot reload a crashed target.
+    (item.click as () => void)();
+  });
+  await expect.poll(() => app.evaluate(async ({BrowserWindow}) => {
+    const main = BrowserWindow.getAllWindows().find(window => !window.isAlwaysOnTop())!;
+    if (main.webContents.isLoading()) return null;
+    try { return await main.webContents.executeJavaScript('document.querySelector(\'[data-testid="collection-state"]\')?.textContent'); }
+    catch { return null; }
+  })).toBe('수집 꺼짐');
+});
+test('permission failure in the compact view shows how to recover there', async () => {
+  const legacy = ['typing_speed','hold_mean','interval_mean','mouse_speed','direction_change','straightness']
+    .map(feature => ({feature, center: 1, scale: .12, weight: 1 / 6}));
+  await writeFile(join(directory, 'profile.json'), JSON.stringify(legacy));
+  await launch('denied');
+  await page.getByRole('button', {name: '작은 창', exact: true}).click();
+  await expect.poll(() => app.windows().length).toBe(2);
+  const compact = app.windows().find(w => w !== page)!;
+  await compact.getByRole('button', {name: '실시간 비교 시작', exact: true}).click();
+  await compact.getByRole('button', {name: '동의하고 시작', exact: true}).click();
+  await expect(compact.getByTestId('notice')).toContainText('권한');
+});

@@ -1,5 +1,17 @@
 # GitHub 변경 이력
 
+## 2026-11-27 · TypeScript 전환
+
+현재 main의 앱은 Electron + TypeScript입니다. 결과 설명, 학습 데이터 관리,
+세션 일치도 그래프를 추가했습니다. 개발 실행은 `npm start`, 검사는
+`npm run check`를 사용합니다. 학습 파일 위치는 그대로 유지하며 기존 파일은
+시작할 때 덮어쓰지 않습니다. Python 실행·빌드·회귀 검사는 TypeScript
+도구로 교체했습니다. 이전 소스는 `8a3860d`와 이전 Git 이력에 남아 있습니다.
+
+아래는 최초 Python 수정본을 보존했을 때의 기록입니다.
+
+## 2026-11-26 · 최초 보존
+
 2026-11-26에 다운로드한 앱 폴더를 원본 Git 이력과 연결했습니다.
 
 - 저장소: [1R15dev/Keythm](https://github.com/1R15dev/Keythm) (비공개)
