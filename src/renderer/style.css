@@ -47,9 +47,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .theme-controls { display: flex; gap: 7px; }
 .theme-controls button { min-height: 30px; padding: 4px 12px; font-size: 12px; background: var(--bg); border-color: var(--tint); }
 .theme-controls button[aria-pressed='true'] { background: var(--tint); color: var(--on-tint); }
-.theme-controls button:is(:hover, :active):not(:disabled) { background: var(--bg); border-color: var(--tint); color: var(--text); }
-.theme-controls button[aria-pressed='true']:is(:hover, :active):not(:disabled),
-.theme-controls #dark:is(:hover, :active):not(:disabled) { background: var(--tint); color: var(--on-tint); }
+.theme-controls button:is(:hover, :active):not(:disabled) { background: var(--tint); border-color: var(--tint); color: var(--on-tint); }
 .intro { padding: 27px 0 25px; }
 .intro p { margin-top: 8px; font-size: 13px; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr); gap: 34px; }
