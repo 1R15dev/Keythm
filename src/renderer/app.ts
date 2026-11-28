@@ -6,6 +6,14 @@ import { chartSegments, historySummary } from './history';
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 const modal = document.querySelector<HTMLDialogElement>('#modal')!;
+root.addEventListener('pointerdown', event => {
+  if (event.target instanceof HTMLSelectElement && event.target.id === 'range') event.target.dataset.pointerFocus = 'true';
+}, true);
+function clearRangePointerFocus(event: Event) {
+  if (event.target instanceof HTMLSelectElement && event.target.id === 'range') delete event.target.dataset.pointerFocus;
+}
+root.addEventListener('keydown', clearRangePointerFocus, true);
+root.addEventListener('focusout', clearRangePointerFocus, true);
 const api = window.keythm;
 const compact = new URLSearchParams(location.search).get('view') === 'compact';
 document.body.classList.toggle('compact', compact);

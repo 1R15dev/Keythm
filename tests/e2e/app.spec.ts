@@ -288,6 +288,9 @@ for (const theme of ['light', 'dark'] as const) {
       });
       expect(bounds.width).toBeGreaterThanOrEqual(120);
       expect(bounds.right).toBeLessThanOrEqual(Math.min(bounds.chartRight, bounds.viewport));
+      await range.click();
+      try { await expect(range).toHaveCSS('outline-style', 'none'); }
+      finally { await page.keyboard.press('Escape'); }
       await range.selectOption('30');
       await expect(range).toHaveValue('30');
       await manage.focus();
@@ -295,6 +298,9 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(range).toBeFocused();
       await expect(range).toHaveCSS('outline-style', 'solid');
       await expect(range).toHaveCSS('outline-width', '2px');
+      await range.click();
+      try { await expect(range).toHaveCSS('outline-style', 'none'); }
+      finally { await page.keyboard.press('Escape'); }
     }
     await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1080, 1000));
     await movePointerAway();
