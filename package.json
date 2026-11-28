@@ -48,6 +48,7 @@
       "node_modules/uiohook-napi/**/*"
     ],
     "npmRebuild": false,
+    "extraResources": [{"from": "out/native", "to": "native", "filter": ["keythm-identity", "keythm-identity.exe"]}],
     "mac": {
       "category": "public.app-category.utilities",
       "target": [
@@ -57,7 +58,8 @@
       "identity": null,
       "extendInfo": {
         "NSInputMonitoringUsageDescription": "Keythm compares keyboard and mouse timing only after your explicit consent.",
-        "NSAccessibilityUsageDescription": "Keythm observes input timing only after your explicit consent."
+        "NSAccessibilityUsageDescription": "Keythm observes input timing only after your explicit consent.",
+        "NSAppleEventsUsageDescription": "Keythm requests screen locking through System Events only when explicitly enabled protection cannot verify you."
       }
     },
     "win": {

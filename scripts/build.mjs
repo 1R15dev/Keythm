@@ -1,6 +1,7 @@
 import { build as bundle } from 'esbuild';
 import { build as webBuild } from 'vite';
 import { resolve } from 'node:path';
+await import('./build-native.mjs');
 await bundle({
   entryPoints: {index: 'src/main/index.ts', preload: 'src/main/preload.ts', collector: 'src/main/collector.ts'},
   outdir: 'out/main', outExtension: {'.js': '.cjs'}, bundle: true, platform: 'node',

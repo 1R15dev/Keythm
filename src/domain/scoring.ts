@@ -17,7 +17,7 @@ export interface Detail {
   baseline: number; similarity: number | null; contribution: number;
   direction: 'higher' | 'lower' | 'similar' | 'missing';
 }
-export interface Comparison { score: number | null; coverage: number; summary: string; details: Detail[] }
+export interface Comparison { score: number | null; coverage: number; summary: string; details: Detail[]; basis?: 'keyboard' | 'mouse' | 'combined' }
 export const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
 export const std = (a: number[]) => Math.sqrt(mean(a.map(v => (v - mean(a)) ** 2)));
 export function median(a: number[]) {
@@ -45,25 +45,34 @@ export function train(samples: Record<string, number[]>): ProfileRow[] {
   const total = chosen.reduce((s, r) => s + r.weight, 0);
   return chosen.map(r => ({...r, weight: r.weight / total})).sort((a, b) => b.weight - a.weight);
 }
-export function evaluate(profile: ProfileRow[], values: Values): Comparison {
-  const observed = profile.filter(r => validValue(values[r.feature]));
+export function evaluate(profile: ProfileRow[], values: Values, allowSingleModality = false): Comparison {
+  let observed = profile.filter(r => validValue(values[r.feature]));
+  const usable = ['keyboard', 'mouse'].filter(group => {
+    const rows = profile.filter(r => FEATURES[r.feature].modality === group);
+    const present = observed.filter(r => FEATURES[r.feature].modality === group);
+    return present.length >= 2 && present.reduce((s, r) => s + r.weight, 0) >= rows.reduce((s, r) => s + r.weight, 0) * .6;
+  });
+  if (allowSingleModality) observed = observed.filter(r => {
+    const group = FEATURES[r.feature].modality;
+    return usable.includes(group === 'click' || group === 'scroll' ? 'mouse' : group);
+  });
   const coverage = observed.reduce((s, r) => s + r.weight, 0);
   const modalities = new Set(observed.map(r => FEATURES[r.feature].modality));
-  const enough = coverage >= .55 && modalities.has('keyboard') && modalities.has('mouse');
+  const enough = allowSingleModality ? usable.length > 0 : coverage >= .55 && modalities.has('keyboard') && modalities.has('mouse');
   const details: Detail[] = profile.map(row => {
     const actual = validValue(values[row.feature]) ? values[row.feature]! : null;
     const distance = actual === null ? null : Math.abs(actual - row.center) / row.scale;
     const similarity = distance === null ? null : 100 * Math.exp(-(Math.max(0, distance - .75) ** 2) / 8);
     return {feature: row.feature, label: FEATURES[row.feature].label, unit: FEATURES[row.feature].unit,
       actual, baseline: row.center, similarity,
-      contribution: actual === null || !enough ? 0 : row.weight / coverage,
+      contribution: actual === null || !enough || !observed.includes(row) ? 0 : row.weight / coverage,
       direction: actual === null ? 'missing' : distance! <= .75 ? 'similar' : actual > row.center ? 'higher' : 'lower'};
   });
   const score = enough ? Math.min(100, Math.max(0, details.reduce((s, d) => s + (d.similarity ?? 0) * d.contribution, 0))) : null;
-  const different = details.filter(d => d.similarity !== null && d.similarity < THRESHOLD)
+  const different = details.filter(d => d.contribution > 0 && d.similarity !== null && d.similarity < THRESHOLD)
     .sort((a, b) => (100 - b.similarity!) * b.contribution - (100 - a.similarity!) * a.contribution)[0];
-  const summary = score === null ? '키보드와 마우스 입력이 더 필요해요. 입력이 부족한 구간은 비교하지 않아요.'
+  const summary = score === null ? (allowSingleModality ? '비교할 입력이 더 필요해요. 키보드나 마우스의 입력이 충분히 모일 때까지 판단을 보류해요.' : '키보드와 마우스 입력이 더 필요해요. 입력이 부족한 구간은 비교하지 않아요.')
     : !different ? '이번 입력은 학습한 패턴과 전반적으로 비슷해요.'
     : `${different.label}${different.direction === 'higher' ? ' 값이 학습 때보다 높아요.' : ' 값이 학습 때보다 낮아요.'}`;
-  return {score, coverage, summary, details};
+  return {score, coverage, summary, details, ...(allowSingleModality && enough ? {basis: usable.length === 2 ? 'combined' as const : usable[0] as 'keyboard' | 'mouse'} : {})};
 }

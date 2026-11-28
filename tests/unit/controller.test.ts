@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { Controller, type Capture, type CaptureCallbacks } from '../../src/main/controller';
 import { Store } from '../../src/main/store';
+import type { Security } from '../../src/main/security';
+const trusted: Security = {available: async () => true, verify: async () => true, lock: async () => true};
 import { type InputWindow, zeroCounts } from '../../src/domain/features';
 
 class ManualCapture implements Capture {
@@ -20,7 +22,7 @@ let directory: string, capture: ManualCapture, controller: Controller;
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keythm-controller-'));
   capture = new ManualCapture();
-  controller = new Controller(new Store(directory), capture, () => ({allowed: true, message: null}), () => 1_800_000_000_000);
+  controller = new Controller(new Store(directory), capture, () => ({allowed: true, message: null}), () => 1_800_000_000_000, trusted);
   await controller.initialize();
 });
 afterEach(async () => { controller.stop(); await rm(directory, {recursive: true, force: true}); });
@@ -78,7 +80,7 @@ it('a late collector start cannot reactivate collection after stop', async () =>
   let resume!: () => void;
   const slow = new ManualCapture();
   slow.start = async function(callbacks) { await new Promise<void>(resolve => {resume = resolve;}); this.callbacks = callbacks; this.running = true; };
-  controller = new Controller(new Store(directory), slow, () => ({allowed: true, message: null}));
+  controller = new Controller(new Store(directory), slow, () => ({allowed: true, message: null}), Date.now, trusted);
   await controller.initialize(); const start = controller.start('learn', true);
   controller.stop(); resume(); await start;
   expect(slow.running).toBe(false); expect(controller.snapshot().mode).toBe('idle');
@@ -87,7 +89,7 @@ it('a failed save leaves the previous learned profile usable', async () => {
   await learn(); const old = controller.snapshot().profile;
   const store = new Store(directory);
   vi.spyOn(store, 'saveProfile').mockRejectedValue(new Error('disk full'));
-  controller = new Controller(store, capture, () => ({allowed: true, message: null}));
+  controller = new Controller(store, capture, () => ({allowed: true, message: null}), Date.now, trusted);
   await controller.initialize(); await learn();
   expect(controller.snapshot().profile).toEqual(old);
   expect(controller.snapshot().notice).toContain('저장');
@@ -99,7 +101,7 @@ it('finishes a pending save before deletion and prevents a concurrent new sessio
   vi.spyOn(store, 'saveProfile').mockImplementation(async (...args) => {
     await new Promise<void>(resolve => { release = resolve; }); return save(...args);
   });
-  controller = new Controller(store, capture, () => ({allowed: true, message: null}));
+  controller = new Controller(store, capture, () => ({allowed: true, message: null}), Date.now, trusted);
   await controller.initialize(); await controller.start('learn', true);
   for (let i = 0; i < 4; i++) capture.window();
   const deletion = controller.deleteProfile(true);
@@ -117,7 +119,7 @@ it('serializes rapid theme changes so the last choice also survives restart', as
     if (theme === 'light') await new Promise<void>(resolve => { release = resolve; });
     writeFileSync(join(directory, 'settings.json'), JSON.stringify({theme}));
   });
-  controller = new Controller(store, capture, () => ({allowed: true, message: null}));
+  controller = new Controller(store, capture, () => ({allowed: true, message: null}), Date.now, trusted);
   await controller.initialize();
   const first = controller.setTheme('light');
   await Promise.resolve();
@@ -132,7 +134,7 @@ it('shutdown drains accepted theme writes and rejects new collection starts', as
   vi.spyOn(store, 'saveTheme').mockImplementation(async theme => {
     await new Promise<void>(resolve => { release = resolve; }); return save(theme);
   });
-  controller = new Controller(store, capture, () => ({allowed: true, message: null}));
+  controller = new Controller(store, capture, () => ({allowed: true, message: null}), Date.now, trusted);
   await controller.initialize(); const theme = controller.setTheme('light');
   await Promise.resolve();
   let finished = false;

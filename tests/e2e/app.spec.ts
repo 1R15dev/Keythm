@@ -24,16 +24,83 @@ async function hoverForColors(locator: Locator) {
   hovered = {session, nodeId};
   await session.send('CSS.forcePseudoState', {nodeId, forcedPseudoClasses: ['hover']});
 }
-async function launch(permission = 'allowed', startDelay = '0') {
+async function launch(permission = 'allowed', startDelay = '0', security: {verify?: string; low?: string; lock?: string} = {}) {
   const environment: Record<string, string> = {...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), KEYTHM_E2E: '1', KEYTHM_DATA_DIR: directory, KEYTHM_TEST_PERMISSION: permission};
   delete environment.ELECTRON_RUN_AS_NODE;
   environment.KEYTHM_TEST_START_DELAY = startDelay;
+  environment.KEYTHM_TEST_VERIFY = security.verify ?? 'allowed';
+  environment.KEYTHM_TEST_LOW = security.low ?? '0';
+  environment.KEYTHM_TEST_LOCK = security.lock ?? 'allowed';
   // Keep rendered-color checks independent of the host display's color profile.
   app = await electron.launch({args: [resolve('.'), '--force-color-profile=srgb'], env: environment});
   page = await app.firstWindow(); await page.waitForLoadState('domcontentloaded');
 }
 test.beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'keythm-electron-')); });
-test.afterEach(async () => { await clearHover(); await app?.close(); await rm(directory, {recursive: true, force: true}); });
+test.afterEach(async () => {
+  await clearHover();
+  await page?.keyboard.press('Escape').catch(() => {});
+  // End synthetic sessions even if a failed assertion left verification pending.
+  await app?.evaluate(({powerMonitor, BrowserWindow}) => {
+    powerMonitor.emit('suspend');
+    // Dispose synthetic windows so an AppKit select popup cannot retain its view.
+    // Graceful exit is checked explicitly by the lifecycle tests below.
+    for (const window of BrowserWindow.getAllWindows()) window.destroy();
+  }).catch(() => {});
+  await app?.close(); await rm(directory, {recursive: true, force: true});
+});
+async function learnForProtection() {
+  await page.getByRole('button', {name: '학습 시작', exact: true}).click();
+  await page.getByRole('button', {name: '동의하고 시작', exact: true}).click();
+  await expect(page.getByTestId('trained-at')).toBeVisible();
+}
+async function enableProtection() {
+  await page.getByRole('button', {name: '지속 보호 시작', exact: true}).click();
+  await expect(page.getByRole('dialog')).toContainText('30초');
+  await page.getByRole('button', {name: '동의하고 보호 시작', exact: true}).click();
+}
+test('protection is separate consent, starts off, and can be stopped after OS verification', async () => {
+  await launch(); await learnForProtection();
+  await expect(page.getByTestId('protection-status')).toHaveText('보호 꺼짐');
+  await page.getByRole('button', {name: '지속 보호 시작', exact: true}).click();
+  await page.getByRole('button', {name: '취소', exact: true}).click();
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  await enableProtection(); await expect(page.getByTestId('protection-status')).toContainText('보호 중');
+  await page.getByRole('button', {name: '보호 중지', exact: true}).click();
+  await expect(page.getByTestId('protection-status')).toHaveText('보호 꺼짐');
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  await app.close(); await launch(); await expect(page.getByTestId('protection-status')).toHaveText('보호 꺼짐');
+});
+for (const lock of ['allowed', 'denied']) {
+  test(`synthetic challenge denial reports ${lock === 'allowed' ? 'confirmed screen lock' : 'screen lock failure'}`, async () => {
+    await launch('allowed', '0', {verify: 'challenge-denied', low: '1', lock});
+    await learnForProtection(); const profile = await readFile(join(directory, 'profile.json'), 'utf8');
+    await enableProtection();
+    await expect(page.getByTestId('protection-status')).toHaveText(lock === 'allowed' ? '화면 잠금 완료' : '화면 잠금 실패 · 직접 잠가 주세요');
+    await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+    expect(await readFile(join(directory, 'profile.json'), 'utf8')).toBe(profile);
+  });
+}
+test('denied OS verification preserves the saved profile and rejects retraining', async () => {
+  await launch('allowed', '0', {verify: 'denied'}); await learnForProtection();
+  const profile = await readFile(join(directory, 'profile.json'), 'utf8');
+  await page.evaluate(() => window.keythm.deleteProfile(true));
+  await expect(page.getByTestId('notice')).toContainText('본인 확인을 완료하지 않아');
+  await page.evaluate(() => window.keythm.start('learn', true));
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+  expect(await readFile(join(directory, 'profile.json'), 'utf8')).toBe(profile);
+});
+test('ordinary quit keeps protection on after denial and exits only after successful verification', async () => {
+  await launch('allowed', '0', {verify: 'challenge-denied'}); await learnForProtection(); await enableProtection();
+  await expect(page.getByTestId('protection-status')).toContainText('보호 중');
+  await app.evaluate(({app}) => { app.quit(); });
+  await expect(page.getByTestId('notice')).toContainText('지속 보호를 유지');
+  expect(await page.evaluate(async () => (await window.keythm.getState()).protection.enabled)).toBe(true);
+  // This environment is read only by the excluded synthetic OS adapter.
+  await app.evaluate(() => { process.env.KEYTHM_TEST_VERIFY = 'allowed'; });
+  await app.close(); await launch();
+  await expect(page.getByTestId('protection-status')).toHaveText('보호 꺼짐');
+  await expect(page.getByTestId('collection-state')).toHaveText('수집 꺼짐');
+});
 test('consent, learning, explanations, time chart, data management and theme work together', async () => {
   await launch();
   await expect(page.getByRole('heading', {name: '내 패턴부터 만들어 볼까요?'})).toBeVisible();
@@ -83,6 +150,7 @@ test('consent, learning, explanations, time chart, data management and theme wor
   await page.getByRole('button', {name: '학습 데이터 관리', exact: true}).click();
   await page.getByRole('button', {name: '학습 데이터 삭제', exact: true}).click();
   await page.getByRole('button', {name: '삭제하기', exact: true}).click();
+  await expect(page.getByTestId('notice')).toHaveText('저장된 학습 데이터를 삭제했어요.');
   await expect(page.getByRole('button', {name: '실시간 비교 시작', exact: true})).toBeDisabled();
   expect(await readdir(directory)).not.toContain('profile.json');
   expect(await readdir(directory)).toContain('settings.json');

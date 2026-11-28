@@ -9,6 +9,7 @@ const api: KeythmAPI = {
   },
   start: (mode, accepted) => ipcRenderer.invoke('keythm:start', mode, accepted),
   stop: () => ipcRenderer.invoke('keythm:stop'),
+  protect: accepted => ipcRenderer.invoke('keythm:protect', accepted),
   setTheme: theme => ipcRenderer.invoke('keythm:theme', theme),
   deleteProfile: confirmed => ipcRenderer.invoke('keythm:delete', confirmed),
   refreshPermission: () => ipcRenderer.invoke('keythm:permission'),

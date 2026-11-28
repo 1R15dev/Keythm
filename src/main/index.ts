@@ -6,6 +6,8 @@ import { mkdtempSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { Controller, type Capture } from './controller';
 import { NativeCapture } from './native-capture';
+import { NativeSecurity } from './native-security';
+import type { Security } from './security';
 import { Store } from './store';
 import type { Permission } from '../shared/api';
 
@@ -28,9 +30,14 @@ else void app.whenReady().then(async () => {
     return {allowed, message: allowed ? null : '입력 수집 권한이 필요해요. 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Keythm을 확인해 주세요. 개발 중에는 Electron의 권한을 확인하고 앱을 다시 실행해 주세요. 입력 모니터링 설정도 함께 확인해 주세요.'};
   };
   const capture: Capture = testing ? new (require(join(app.getAppPath(), 'out/test/synthetic.cjs')).SyntheticCapture)() : new NativeCapture();
-  const controller = new Controller(new Store(directory), capture, permission);
-  await controller.initialize();
   let main: BrowserWindow | null = null, overlay: BrowserWindow | null = null;
+  const security: Security = testing ? new (require(join(app.getAppPath(), 'out/test/synthetic.cjs')).SyntheticSecurity)() : new NativeSecurity(
+    join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out'), 'native', process.platform === 'win32' ? 'keythm-identity.exe' : 'keythm-identity'),
+    process.platform, () => main?.getNativeWindowHandle().readBigUInt64LE().toString() ?? '0',
+    {once: listener => { powerMonitor.once('lock-screen', listener); }, remove: listener => { powerMonitor.removeListener('lock-screen', listener); }},
+  );
+  const controller = new Controller(new Store(directory), capture, permission, Date.now, security);
+  await controller.initialize();
   let quitting = false, canQuit = false;
   const windows = new Set<BrowserWindow>();
   function window(compact = false) {
@@ -56,8 +63,14 @@ else void app.whenReady().then(async () => {
     void win.loadFile(join(__dirname, '../renderer/index.html'), {query: compact ? {view: 'compact'} : {}});
     return win;
   }
+  let lastProtectionStatus = controller.snapshot().protection.status;
   controller.subscribe(state => {
     nativeTheme.themeSource = state.theme;
+    if (state.protection.status !== lastProtectionStatus && (state.protection.status === 'challenge' || state.protection.status === 'error')) {
+      if (main?.isMinimized()) main.restore();
+      main?.show();
+    }
+    lastProtectionStatus = state.protection.status;
     for (const win of windows) {
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
         try { win.webContents.send('keythm:update', state); } catch { /* A renderer may have just exited. */ }
@@ -73,7 +86,11 @@ else void app.whenReady().then(async () => {
     guard(event); if ((mode !== 'learn' && mode !== 'compare') || typeof accepted !== 'boolean') throw new Error('Invalid start request');
     return controller.start(mode, accepted);
   });
-  ipcMain.handle('keythm:stop', event => { guard(event); return controller.stop(); });
+  ipcMain.handle('keythm:stop', event => { guard(event); return controller.requestStop(); });
+  ipcMain.handle('keythm:protect', (event, accepted) => {
+    guard(event); if (typeof accepted !== 'boolean') throw new Error('Invalid protection request');
+    return controller.protect(accepted);
+  });
   ipcMain.handle('keythm:theme', (event, theme) => {
     guard(event); if (theme !== 'light' && theme !== 'dark') throw new Error('Invalid theme'); return controller.setTheme(theme);
   });
@@ -86,26 +103,32 @@ else void app.whenReady().then(async () => {
     overlay.once('closed', () => {
       overlay = null;
       const state = controller.snapshot();
-      if (state.mode === 'compare' || (state.mode === 'starting' && state.startingMode === 'compare')) controller.stop();
+      if (!state.protection.enabled && (state.mode === 'compare' || (state.mode === 'starting' && state.startingMode === 'compare'))) controller.stop();
     });
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{label: 'Keythm', submenu: [{role: 'about' as const}, {type: 'separator' as const}, {role: 'quit' as const}]}] : []),
-    {label: '화면', submenu: [{id: 'reload-main', label: '화면 다시 열기', click: () => { controller.stop(); main?.webContents.reload(); }}, {type: 'separator'}, {role: 'resetZoom'}, {role: 'zoomIn'}, {role: 'zoomOut'}, {role: 'togglefullscreen'}]},
+    {label: '화면', submenu: [{id: 'reload-main', label: '화면 다시 열기', click: () => { void controller.requestStop().then(state => { if (!state.protection.enabled && !state.protection.authenticating && state.protection.status !== 'locking') main?.webContents.reload(); }); }}, {type: 'separator'}, {role: 'resetZoom'}, {role: 'zoomIn'}, {role: 'zoomOut'}, {role: 'togglefullscreen'}]},
     {label: '편집', submenu: [{role: 'copy'}, {role: 'selectAll'}]},
   ]));
   main = window();
   main.on('close', event => { if (!canQuit) { event.preventDefault(); app.quit(); } });
   main.once('closed', () => { overlay?.destroy(); main = null; });
   app.on('second-instance', () => { if (main?.isMinimized()) main.restore(); main?.focus(); });
-  powerMonitor.on('suspend', () => controller.stop());
-  powerMonitor.on('lock-screen', () => controller.stop());
+  powerMonitor.on('suspend', () => controller.stop('컴퓨터가 잠자기 상태로 전환되어 수집과 보호를 중지했어요. 다시 사용하려면 직접 시작해 주세요.'));
+  powerMonitor.on('lock-screen', () => {
+    // During our lock request the collector is already stopped. Keep its result visible.
+    if (controller.snapshot().protection.status !== 'locking') controller.stop('화면이 잠겨 수집과 보호를 중지했어요. 잠금 해제 후 직접 다시 시작해 주세요.');
+  });
   app.on('before-quit', event => {
     if (canQuit) return;
     event.preventDefault();
     if (quitting) return;
     quitting = true;
-    void controller.shutdown().finally(() => { canQuit = true; app.quit(); });
+    void controller.requestStop().then(async state => {
+      if (state.protection.enabled || state.protection.authenticating || state.protection.status === 'locking') { quitting = false; return; }
+      await controller.shutdown(); canQuit = true; app.quit();
+    }).catch(() => { quitting = false; });
   });
   if (smokeDirectory) {
     let probe: Electron.UtilityProcess | undefined;

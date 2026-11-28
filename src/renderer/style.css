@@ -51,6 +51,10 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .theme-controls button:is(:hover, :active):not(:disabled) { background: var(--tint); border-color: var(--tint); color: var(--on-tint); }
 .intro { padding: 27px 0 25px; }
 .intro p { margin-top: 8px; font-size: 13px; }
+.protection-section { border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px; }
+.protection-section > p { margin-top: 8px; }
+.protection-section details { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.protection-section details p { margin-top: 6px; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr); gap: 34px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .training { padding: 0 0 4px; }
